@@ -140,6 +140,75 @@ const CARDS = {
   }
 };
 
+/* ---------- the gold ones ----------
+   A day has a wish (see WISHES). Grant it and that night there is a fourth
+   thing to choose from, and it is one of these. They do not make a number
+   bigger: each one changes how the hive is played.                         */
+const GOLD = {
+  oldscouts: {
+    name: "Old scouts", icon: "eye", max: 1, text: "No waiting for a scout",
+    fact: "Most foragers never look for flowers themselves. They wait at home to be shown by one who has."
+  },
+  monofloral: {
+    name: "One flower", icon: "flower", max: 1, text: "Streaks climb twice as high",
+    fact: "To get honey of a single flower, beekeepers carry their hives to it: up to the heather in August, into the orange groves in spring."
+  },
+  secondflush: {
+    name: "Second flush", icon: "seed", max: 1, text: "A flower drunk dry refills once",
+    fact: "Many flowers refill after a visit, some within minutes. Bees learn which, and come back on time."
+  },
+  honeydew: {
+    name: "Honeydew", icon: "drop", max: 1, text: "Bees with no flower still bring a little",
+    fact: "When flowers are scarce, bees collect honeydew: the sweet drops that aphids leave on leaves. Forest honey is made of it."
+  },
+  shimmer: {
+    name: "The shimmer", icon: "shield", max: 1, text: "Hornets take fewer bees, slower",
+    fact: "Giant honeybees flip their abdomens up one after another, so a wave crosses the whole comb. A hornet watching cannot single one bee out."
+  },
+  drifters: {
+    name: "Drifters", icon: "twin", max: 1, text: "Four bees move in tonight",
+    fact: "A bee who lands at the wrong hive with a full load is usually let in. Beekeepers call them drifters."
+  },
+  fatbees: {
+    name: "Fat bees", icon: "snow", max: 1, text: "Every spare bee makes winter cheaper",
+    fact: "Winter bees are fat on purpose. They carry protein in their bodies all winter and raise the first brood of spring from it."
+  },
+  oldcomb: {
+    name: "Old comb", icon: "resin", max: 1, text: "The hive remembers one thing more",
+    fact: "A colony outlives every bee in it many times over. The bees change. The hive stays."
+  }
+};
+for (const k in GOLD) { GOLD[k].gold = true; CARDS[k] = GOLD[k]; }
+
+/* ---------- what the hive wants today ----------
+   One small thing each morning, from the second day on. `text` is the chip:
+   {n} is the number. Granting it earns a gold card at night. Nothing is
+   taken away for missing it.                                               */
+const WISHES = {
+  honey:  { icon: "honey",  text: "{n} honey today" },
+  bees:   { icon: "bee",    text: "{n} new bees" },
+  dry:    { icon: "flower", text: "Drink {n} flowers dry" },
+  streak: { icon: "flower", text: "{n} loads of one flower" },
+  far:    { icon: "dance",  text: "{n} loads from far flowers" },
+  safe:   { icon: "shield", text: "Lose no bee today" }
+};
+
+/* ---------- queens ----------
+   Who leads changes the same rules one honest way, at one honest cost. The
+   first is the only one a new keeper has; the rest are met by keeping hives
+   well (`stars` is how many, over every hive ever kept).                   */
+const QUEENS = {
+  meadow:     { name: "Queen Meadow", stars: 0, line: "An even temper. Nothing bent either way.", mods: {} },
+  aster:      { name: "Queen Aster", stars: 3, line: "Her bees fly fast. Her eggs cost more.", mods: { speed: 1.22, egg: 3 } },
+  clementine: { name: "Queen Clementine", stars: 8, line: "Her eggs are cheap. Her winters are hungry.", mods: { egg: -3, need: 1.12 } },
+  juniper:    { name: "Queen Juniper", stars: 15, line: "Her winters are light. Her brood is slow.", mods: { need: 0.85, hatch: 1.45 } },
+  wren:       { name: "Queen Wren", stars: 25, line: "Fierce. Hornets fall fast, and loads are smaller.", mods: { ball: 2, load: 0.9 } },
+  sol:        { name: "Queen Sol", stars: 40, line: "One flower at a time pays double. Anything else pays less.", mods: { streak: 2, load: 0.88 } }
+};
+
+/* what a keeper is called, by stars earned over every hive */
+const RANKS = [[0, "New keeper"], [3, "Fledgling"], [8, "Forager"], [15, "Comb builder"], [25, "Honey maker"], [40, "Winterer"], [60, "Old hand"], [90, "Hive mind"]];
+
 /* the first three ever offered: each changes something you can see at once */
 const FIRST_OFFER = ["wings", "tongue", "jelly"];
 
@@ -175,7 +244,11 @@ const NOTES = [
   { id: "huddle",  on: "huddle",    title: "Taking turns",  text: "The bees on the cold outside of the cluster work their way in, and the warm ones move out. Everybody gets a turn in the middle." },
   { id: "spring",  on: "thaw",      title: "Spring",        text: "A hive that sees spring has done the hardest thing it ever has to do." },
   { id: "jar",     on: "jar",       title: "A jar of honey", text: "A small jar of honey is the life's work of about five hundred bees, and more than a million visits to flowers." },
-  { id: "mono",    on: "pure",      title: "One flower",    text: "Honey made mostly from a single kind of flower tastes of it. Lavender honey really does taste of lavender." }
+  { id: "mono",    on: "pure",      title: "One flower",    text: "Honey made mostly from a single kind of flower tastes of it. Lavender honey really does taste of lavender." },
+  { id: "streak",  on: "streak",    title: "Constancy",     text: "A bee keeps to one kind of flower for a whole trip, often for days. It is why flowers bother to feed her: she carries their pollen to their own kind." },
+  { id: "flow",    on: "flow",      title: "The flow",      text: "A nectar flow is the few weeks when the best flowers all open together. A strong hive can put on a few kilos of honey in a day." },
+  { id: "wasp",    on: "wasp",      title: "Robbers",       text: "By autumn a wasp nest has stopped raising young, and its workers go looking for sugar. A hive's honey is the richest there is." },
+  { id: "raid",    on: "escaped",   title: "Hornet scouts", text: "A giant hornet who finds a hive marks it with scent and goes for her sisters. If the scout never gets home, the raid never comes." }
 ].concat(Object.keys(SPECIES).map(function (k) {
   const facts = {
     crocus: "Crocuses open on the first warm days, when almost nothing else is out. For a hungry hive they are breakfast.",
@@ -191,7 +264,7 @@ const NOTES = [
   return { id: "sp-" + k, on: "sp:" + k, title: SPECIES[k].name, text: facts[k], species: k };
 }));
 
-const api = { SPECIES: SPECIES, CARDS: CARDS, FIRST_OFFER: FIRST_OFFER, YEARS: YEARS, NOTES: NOTES };
+const api = { SPECIES: SPECIES, CARDS: CARDS, GOLD: GOLD, WISHES: WISHES, QUEENS: QUEENS, RANKS: RANKS, FIRST_OFFER: FIRST_OFFER, YEARS: YEARS, NOTES: NOTES };
 root.HiveData = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : this);

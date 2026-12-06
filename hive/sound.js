@@ -136,15 +136,33 @@ function create() {
   A.bloom = function () { tone(note(12), { vol: 0.05, dur: 0.25, to: note(19), att: 0.02 }); noise({ freq: 3000, q: 2, vol: 0.02, dur: 0.12 }); };
   A.flowerOn = function () { pluck(note(7), 0.1); pluck(note(12), 0.1, 0.07); };
   A.flowerOff = function () { pluck(note(7), 0.07); pluck(note(2), 0.07, 0.07); };
-  A.deliver = function (amt) {
+  A.deliver = function (e) {
     if (!ac) return;
+    const amt = e && e.amt || 1, t = now();
+    if (e && e.bonus > 0) {
+      /* a streak is a staircase: every load of the same flower is the next
+         note up, and the top of the scale is where the bonus stops growing */
+      const up = Math.min(SCALE.length - 1, Math.round(e.bonus / 0.04));
+      pluck(note(SCALE[up]), 0.085 + 0.015 * Math.min(2, amt));
+      tone(note(SCALE[up] + 12), { vol: 0.03, dur: 0.12, at: 0.02 });
+      lastDeliver = t; streak = up;
+      return;
+    }
     /* keep coming and the tune climbs; pause and it starts again from the bottom */
-    const t = now();
     streak = t - lastDeliver < 1.6 ? streak + 1 : 0;
     lastDeliver = t;
     const i = streak % (SCALE.length * 2 - 2), up = i < SCALE.length ? i : SCALE.length * 2 - 2 - i;
     pluck(note(SCALE[up]), 0.075 + 0.02 * Math.min(2, amt));
   };
+  A.streakLost = function () { tone(note(9), { type: "triangle", vol: 0.08, dur: 0.16, to: note(2) }); tone(note(2), { type: "triangle", vol: 0.06, dur: 0.25, at: 0.14, to: note(-5) }); };
+  A.wish = function () { [0, 4, 7, 12, 16, 19, 24].forEach(function (n, i) { pluck(note(n), 0.12, i * 0.06); }); tone(note(31), { vol: 0.05, dur: 0.7, at: 0.42 }); };
+  A.flow = function () { for (let i = 0; i < 10; i++) pluck(note(SCALE[i]), 0.09, i * 0.05); noise({ type: "highpass", freq: 3000, vol: 0.04, dur: 1.2, att: 0.5 }); };
+  A.raid = function () { for (let i = 0; i < 5; i++) tone(104 - i * 4, { type: "sawtooth", vol: 0.11, dur: 0.2, at: i * 0.22, to: 78 }); };
+  A.waspWarn = function () { for (let i = 0; i < 4; i++) tone(170, { type: "sawtooth", vol: 0.06, dur: 0.1, at: i * 0.14, to: 150 }); };
+  A.rob = function () { tone(520, { type: "square", vol: 0.05, dur: 0.07, to: 260 }); tone(390, { type: "square", vol: 0.04, dur: 0.09, at: 0.07, to: 200 }); };
+  A.gold = function () { [12, 16, 19, 24, 28, 31].forEach(function (n, i) { tone(note(n), { vol: 0.06, dur: 0.5, at: i * 0.05 }); }); };
+  A.star = function (i) { pluck(note([12, 16, 19][i || 0] || 12), 0.14); tone(note(([12, 16, 19][i || 0] || 12) + 12), { vol: 0.05, dur: 0.5, at: 0.03 }); };
+  A.reroll = function () { for (let i = 0; i < 3; i++) noise({ freq: 1800 + i * 500, q: 3, vol: 0.05, dur: 0.07, at: i * 0.06 }); };
   A.cell = function () { tone(note(24), { type: "sine", vol: 0.07, dur: 0.6 }); tone(note(31), { type: "sine", vol: 0.04, dur: 0.5, at: 0.05 }); };
   A.ring = function () { [0, 4, 7, 12, 16].forEach(function (n, i) { pluck(note(n + 12), 0.1, i * 0.07); }); };
   A.lay = function () { tone(330, { vol: 0.1, dur: 0.12, to: 220 }); tone(660, { vol: 0.05, dur: 0.1, at: 0.08 }); };

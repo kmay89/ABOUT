@@ -263,7 +263,7 @@ function create(canvas) {
   function paintBee(len, kind, wing) {
     const L = len * G.dpr, c = sheet(L * 2.2, L * 2.2), g = c.getContext("2d");
     g.translate(L * 1.1, L * 1.1);
-    const hornet = kind === "hornet", queen = kind === "queen";
+    const wasp = kind === "wasp", hornet = kind === "hornet" || wasp, queen = kind === "queen";
     if (wing >= 0) {
       g.fillStyle = hornet ? "rgba(255,225,200,.5)" : "rgba(255,255,255,.62)";
       g.strokeStyle = hornet ? "rgba(120,50,20,.35)" : "rgba(120,140,170,.35)"; g.lineWidth = L * 0.02;
@@ -281,14 +281,14 @@ function create(canvas) {
     g.beginPath(); g.arc(L * 0.36, 0, L * 0.13 + L * 0.03, 0, TAU); g.fill();
     g.save();
     g.beginPath(); g.ellipse(-L * (ab * 0.75), 0, L * ab, L * aw, 0, 0, TAU); g.clip();
-    g.fillStyle = hornet ? "#f2a01c" : queen ? "#e8a52a" : "#f6b93b"; g.fillRect(-L * 1.2, -L, L * 2.4, L * 2);
-    g.fillStyle = hornet ? "#2a1408" : "#3a2410";
+    g.fillStyle = wasp ? "#ffe02a" : hornet ? "#f2a01c" : queen ? "#e8a52a" : "#f6b93b"; g.fillRect(-L * 1.2, -L, L * 2.4, L * 2);
+    g.fillStyle = wasp ? "#14100a" : hornet ? "#2a1408" : "#3a2410";
     const stripes = queen ? 5 : 3;
     for (let i = 0; i < stripes; i++) g.fillRect(-L * (ab * 1.55) + i * L * (ab * 1.45 / stripes) + L * 0.03, -L, L * (hornet ? 0.1 : 0.085), L * 2);
     g.restore();
     /* thorax and head */
-    g.fillStyle = hornet ? "#6b2a10" : "#4a2f14"; g.beginPath(); g.arc(L * 0.12, 0, L * (hornet ? 0.2 : 0.185), 0, TAU); g.fill();
-    g.fillStyle = hornet ? "#f2a01c" : "#33200d"; g.beginPath(); g.arc(L * 0.36, 0, L * 0.13, 0, TAU); g.fill();
+    g.fillStyle = wasp ? "#14100a" : hornet ? "#6b2a10" : "#4a2f14"; g.beginPath(); g.arc(L * 0.12, 0, L * (hornet ? 0.2 : 0.185), 0, TAU); g.fill();
+    g.fillStyle = wasp ? "#ffe02a" : hornet ? "#f2a01c" : "#33200d"; g.beginPath(); g.arc(L * 0.36, 0, L * 0.13, 0, TAU); g.fill();
     if (hornet) { g.fillStyle = "#2a1408"; g.beginPath(); g.arc(L * 0.4, -L * 0.06, L * 0.035, 0, TAU); g.arc(L * 0.4, L * 0.06, L * 0.035, 0, TAU); g.fill(); }
     if (queen) { g.fillStyle = "#fff2c0"; g.beginPath(); g.arc(L * 0.12, 0, L * 0.07, 0, TAU); g.fill(); }
     /* fuzz: a soft highlight so she is round and not a sticker */
@@ -309,6 +309,7 @@ function create(canvas) {
     G.sprites.walk = paintBee(Math.min(len * 0.8, C.HEX * sc * 1.25), "bee", -1);
     G.sprites.queen = paintBee(Math.min(len * 1.45, C.HEX * sc * 2.05), "queen", -1);
     G.sprites.hornet = [paintBee(len * 2.3, "hornet", 0), paintBee(len * 2.3, "hornet", 1)];
+    G.sprites.wasp = [paintBee(len * 1.5, "wasp", 0), paintBee(len * 1.5, "wasp", 1)];
   }
   function stamp(img, x, y, a, k) {
     const w = img.width / G.dpr * (k || 1), h = img.height / G.dpr * (k || 1);
@@ -381,7 +382,7 @@ function create(canvas) {
     for (let i = 0; i < 6; i++) { const a = TAU / 6 * i - Math.PI / 2; ctx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); }
     ctx.closePath();
   }
-  function drawHive(s, dt, goalFrac) {
+  function drawHive(s, dt, goalFrac, streak) {
     const sc = G.cam.scale, cx = sx(0), cy = sy(0);
     const targetR = Sim.hiveR(s);
     G.hiveR = G.hiveR ? lerp(G.hiveR, targetR, Math.min(1, dt * 3)) : targetR;
@@ -485,6 +486,25 @@ function create(canvas) {
       ctx.globalAlpha = 1;
     }
     stamp(G.sprites.queen, cx, cy, Math.sin(G.t * 0.5) * 1.2 + 0.4, 1 + 0.06 * Math.sin(G.t * 3));
+    /* a streak, over the hive: which flower, and how much bigger each load is.
+       It grows a little with every load and it is gone with one wrong one. */
+    G.streakPop = Math.max(0, (G.streakPop || 0) - dt * 4);
+    G.streakIn = lerp(G.streakIn || 0, streak ? 1 : 0, Math.min(1, dt * 8));
+    if (streak) G.streakLast = streak;
+    if (G.streakIn > 0.02 && G.streakLast) {
+      const sk = G.streakLast, txt = "+" + Math.round(sk.bonus * 100) + "%", full = sk.bonus >= sk.cap - 0.001;
+      const k = G.streakIn * (1 + 0.22 * G.streakPop);
+      ctx.font = "800 " + Math.round(14 * k) + "px ui-rounded, 'SF Pro Rounded', system-ui, sans-serif";
+      const tw = ctx.measureText(txt).width, h = 24 * k, w = tw + 36 * k, bx = cx - w / 2, yy = cy - R * 1.17 - h + 10;
+      ctx.globalAlpha = G.streakIn;
+      ctx.fillStyle = full ? "#ffd65c" : "#fff3c8";
+      ctx.beginPath(); ctx.arc(bx + h / 2, yy + h / 2, h / 2, Math.PI / 2, Math.PI * 1.5); ctx.arc(bx + w - h / 2, yy + h / 2, h / 2, -Math.PI / 2, Math.PI / 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#e8950f"; ctx.lineWidth = full ? 2.5 : 1.5; ctx.stroke();
+      if (D.SPECIES[sk.sp]) { const fs = flowerSprite(sk.sp, false), d = 21 * k; ctx.drawImage(fs.c, bx + 3 * k, yy + h / 2 - d / 2, d, d); }
+      ctx.fillStyle = "#3a2104"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(txt, bx + 27 * k, yy + h / 2 + 0.5);
+      ctx.globalAlpha = 1;
+    }
     /* what an egg costs, on the rim: lit when the hive can pay for one */
     if (G.egg && G.egg.show) {
       G.eggLit = lerp(G.eggLit || 0, G.egg.can ? 1 : 0, Math.min(1, dt * 6));
@@ -675,14 +695,15 @@ function create(canvas) {
 
   /* ================= hornets and rain ================= */
   function drawHornets(s, shadows) {
-    const frame = Math.floor(G.t * 22) & 1, len = G.sprites.len * 2.3;
+    const frame = Math.floor(G.t * 22) & 1;
     for (const h of s.hornets) {
+      const wasp = h.kind === "wasp", len = G.sprites.len * (wasp ? 1.5 : 2.3), spr = wasp ? G.sprites.wasp : G.sprites.hornet;
       let x = sx(h.x), y = sy(h.y);
       if (shadows) {
         if (h.st !== "dead") { ctx.beginPath(); ctx.ellipse(x + 5, y + 8, len * 0.42, len * 0.24, h.a, 0, TAU); ctx.fill(); }
         continue;
       }
-      if (h.st === "dead") { ctx.globalAlpha = clamp(h.t / 0.8, 0, 1); stamp(G.sprites.hornet[0], x, y, h.a + (0.8 - h.t) * 6, clamp(h.t / 0.8, 0, 1)); ctx.globalAlpha = 1; continue; }
+      if (h.st === "dead") { ctx.globalAlpha = clamp(h.t / 0.8, 0, 1); stamp(spr[0], x, y, h.a + (0.8 - h.t) * 6, clamp(h.t / 0.8, 0, 1)); ctx.globalAlpha = 1; continue; }
       const danger = 0.5 + 0.5 * Math.sin(G.t * 9);
       /* she is the one thing in the meadow that is the wrong colour */
       ctx.strokeStyle = "rgba(255,70,50," + (0.35 + 0.4 * danger) + ")"; ctx.lineWidth = 3;
@@ -695,7 +716,7 @@ function create(canvas) {
         ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x, y, len * 0.8, 0, TAU); ctx.fill();
       }
       if (h.ball) { x += (Math.random() - 0.5) * 3; y += (Math.random() - 0.5) * 3; }
-      stamp(G.sprites.hornet[frame], x, y, h.a + (h.st === "warn" ? Math.sin(G.t * 7) * 0.25 : 0), 1);
+      stamp(spr[frame], x, y, h.a + (h.st === "warn" ? Math.sin(G.t * 7) * 0.25 : 0), 1);
       if (h.st === "warn") {
         /* at the edge, before she comes in: time to see her */
         ctx.fillStyle = "#ff5a3c"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
@@ -833,6 +854,17 @@ function create(canvas) {
       ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
       ctx.globalCompositeOperation = "source-over";
     }
+    /* a nectar flow: for a few seconds the light itself is honey */
+    G.flowAmt = lerp(G.flowAmt || 0, G.flowOn ? 1 : 0, 0.06);
+    if (G.flowAmt > 0.01) {
+      ctx.globalCompositeOperation = "lighter";
+      const pulse = G.calm ? 0.5 : 0.5 + 0.5 * Math.sin(G.t * 4);
+      const fg = ctx.createRadialGradient(G.W / 2, G.H / 2, Math.min(G.W, G.H) * 0.2, G.W / 2, G.H / 2, Math.max(G.W, G.H) * 0.75);
+      fg.addColorStop(0, "rgba(255,200,60,0)"); fg.addColorStop(1, "rgba(255,190,50," + (0.2 + 0.1 * pulse) * G.flowAmt + ")");
+      ctx.fillStyle = fg; ctx.fillRect(0, 0, G.W, G.H);
+      ctx.globalCompositeOperation = "source-over";
+      if (!G.calm && Math.random() < 0.5 * G.flowAmt) G.parts.push({ x: Math.random() * G.W, y: G.H + 6, vx: (Math.random() - 0.5) * 30, vy: -80 - Math.random() * 90, g: 0, life: 0, max: 1.6, col: "#ffe07a", r: 2 + Math.random() * 2, kind: "star" });
+    }
     /* the edges of the picture, a little darker, so the middle is where you look */
     const vg = ctx.createRadialGradient(G.W / 2, G.H / 2, Math.min(G.W, G.H) * 0.45, G.W / 2, G.H / 2, Math.max(G.W, G.H) * 0.78);
     vg.addColorStop(0, "rgba(20,12,0,0)"); vg.addColorStop(1, "rgba(20,12,0,.3)");
@@ -871,6 +903,7 @@ function create(canvas) {
     G.t += dt;
     sprites();
     const season = view.season, dayU = view.dayU, night = view.night, winter = view.winter;
+    G.flowOn = !!view.flow;
     setSeason(season);
     G.gust = Math.max(0, G.gust - dt * 0.9);
     G.warm = Math.max(0, G.warm - dt * 0.7);
@@ -887,7 +920,7 @@ function create(canvas) {
     drawLines(s);
     drawFlowers(s, dt);
     drawClouds(s);
-    drawHive(s, dt, view.goalFrac);
+    drawHive(s, dt, view.goalFrac, view.streak);
     ctx.fillStyle = "rgba(20,30,10,.24)";
     drawBees(s, dt, true);
     drawHornets(s, true);

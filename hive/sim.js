@@ -36,7 +36,7 @@ const CFG = {
   WORK: 2.8,           /* seconds a bee spends on a flower                   */
   DWELL: 0.7,          /* seconds unloading at home                          */
   HEX: 0.03,           /* the size of a comb cell                            */
-  CELL: 8,             /* honey a cell holds                                 */
+  CELL: 10,            /* honey a cell holds: an egg costs one cell of it    */
   CELLS0: 6,           /* honey cells a new hive starts with                 */
   CELLS_MAX: 84,       /* five rings of comb, less the queen and her nursery */
   JAR: 50,             /* honey in a jar                                     */
@@ -58,7 +58,18 @@ const CFG = {
   NEED_UP: 1.15,      /* and how much more each winter after it            */
   KEEP: 2,            /* things the hive still knows in spring             */
   SHORT: 15,          /* extra honey winter costs for each bee the cluster is short */
-  HUDDLE: 0.045        /* share of the winter's honey one good huddle saves  */
+  HUDDLE: 0.045,       /* share of the winter's honey one good huddle saves  */
+  BEES_GOAL_MAX: 24,   /* the biggest cluster a winter ever asks for         */
+  STREAK_FROM: 3,      /* loads of one flower in a row before it starts to pay */
+  STREAK_STEP: 0.04,   /* what each load after that adds to the next         */
+  STREAK_CAP: 0.4,     /* and where it stops                                 */
+  FLOW: 12,            /* seconds a nectar flow lasts                        */
+  FLOW_LOAD: 1.5,      /* how much bigger a load is while it does            */
+  ROB: 3,              /* honey a robber wasp takes at a time                */
+  ROB_EVERY: 1.6,      /* seconds between                                    */
+  ROB_MAX: 15,         /* and how much she can carry off                     */
+  REROLL: 10,          /* honey to see three other lessons; it rises each time */
+  THIN: 0.07           /* how much thinner the meadow gets each year after the fourth */
 };
 
 /* ---------- a seeded dice, kept in the state so a saved game rolls the same ---------- */
@@ -102,10 +113,22 @@ function hiveR(s) {
 function lv(s, id) { return s.cards[id] || 0; }
 function yearRow(s) { return D.YEARS[(s.year - 1) % D.YEARS.length]; }
 function tier(s) { return Math.floor((s.year - 1) / D.YEARS.length); }
-function beeSpeed(s) { return CFG.BEE_SPEED * (1 + 0.16 * lv(s, "wings")); }
+/* who leads: one bend in the rules, and what it costs */
+function qm(s, k, d) { const Q = D.QUEENS[s.queen]; return Q && Q.mods[k] !== undefined ? Q.mods[k] : d; }
+function beeSpeed(s) { return CFG.BEE_SPEED * (1 + 0.16 * lv(s, "wings")) * qm(s, "speed", 1); }
 function workTime(s) { return CFG.WORK * (1 - 0.2 * lv(s, "memory")); }
-function eggCost(s) { return Math.max(4, CFG.EGG_COST - 2 * lv(s, "jelly")); }
-function hatchTime(s) { return CFG.HATCH * (1 - 0.28 * lv(s, "nurses")); }
+function eggCost(s) { return Math.max(4, CFG.EGG_COST - 2 * lv(s, "jelly") + qm(s, "egg", 0)); }
+function hatchTime(s) { return CFG.HATCH * (1 - 0.28 * lv(s, "nurses")) * qm(s, "hatch", 1); }
+/* A streak: loads of one kind of flower, one after another. From the third
+   on, each makes the next a little bigger. It is flower constancy, which is
+   real, and it is the one thing here that pays for NOT tapping a flower.   */
+function streakCap(s) { return CFG.STREAK_CAP * (1 + lv(s, "monofloral")) * qm(s, "streak", 1); }
+function streakBonus(s) {
+  /* not on a first hive's first day: that day has one thing to learn, and it is not this */
+  if (s.year === 1 && s.day === 0) return 0;
+  return Math.min(streakCap(s), CFG.STREAK_STEP * Math.max(0, s.streak.n - CFG.STREAK_FROM + 1));
+}
+function rerollCost(s) { return CFG.REROLL * (1 + (s.rerolls || 0)); }
 function season(s) { return s.phase === "winter" || s.phase === "thaw" ? "winter" : CFG.SEASONS[Math.min(s.day, CFG.SEASONS.length - 1)]; }
 function dayLen(s) {
   const y = yearRow(s), sn = CFG.SEASONS[s.day];
@@ -119,14 +142,18 @@ function dayLen(s) {
    A cluster that is too small burns more, so every missing bee costs honey. */
 function goals(s) {
   const y = yearRow(s), g = s.gentle ? 0.8 : 1;
-  const bees = Math.max(6, Math.round((12 + 2 * (s.year - 1)) * g) - 3 * lv(s, "winterbees"));
-  let honey = CFG.NEED * Math.pow(CFG.NEED_UP, s.year - 1) * g;
+  const bees = Math.max(6, Math.round(Math.min(CFG.BEES_GOAL_MAX, 12 + 2 * (s.year - 1)) * g) - 3 * lv(s, "winterbees"));
+  const have = s.bees.length + s.brood.length;
+  let honey = CFG.NEED * Math.pow(CFG.NEED_UP, s.year - 1) * g * qm(s, "need", 1);
   if (y.winter) honey *= y.winter + 0.05 * tier(s);
   honey *= 1 - 0.12 * lv(s, "propolis");
   if (lv(s, "winterbees")) honey *= 0.94;
   /* winter never asks for more than a full comb can hold */
-  honey = Math.round(Math.min(honey, CFG.CELLS_MAX * CFG.CELL * 0.92));
-  const short = Math.max(0, bees - s.bees.length - s.brood.length);
+  honey = Math.min(honey, CFG.CELLS_MAX * CFG.CELL * 0.92);
+  /* fat bees: a cluster bigger than it has to be keeps itself warm for less */
+  if (lv(s, "fatbees")) honey = Math.max(honey * 0.6, honey - 5 * Math.max(0, have - bees));
+  honey = Math.round(honey);
+  const short = Math.max(0, bees - have);
   return { bees: bees, honey: honey, short: short, need: honey + CFG.SHORT * short };
 }
 
@@ -136,13 +163,14 @@ function create(opts) {
   const s = {
     v: 1,
     rs: (opts.seed === undefined ? (Math.random() * 4294967296) : opts.seed) | 0,
-    gentle: !!opts.gentle,
+    gentle: !!opts.gentle, queen: D.QUEENS[opts.queen] ? opts.queen : "meadow",
     year: 1, day: 0, phase: "day", clock: 0, pt: 0, started: false,
+    streak: { sp: "", n: 0 }, wish: null, lastWish: "", lastDay: 0, rerolls: 0, raid: 0, next: null, dew: 0, flowT: 0,
     honey: CFG.START_HONEY, cells: CFG.CELLS0, peak: CFG.START_BEES,
     bees: [], brood: [], flowers: [], hornets: [], clouds: [],
     cards: {}, offers: null,
-    honeyBy: {}, today: { honey: 0, hatched: 0, lost: 0 },
-    stats: { honey: 0, hatched: 0, lost: 0, hornets: 0, jars: 0, flowers: 0 },
+    honeyBy: {}, today: { honey: 0, hatched: 0, lost: 0, dry: 0, far: 0, streak: 0, robbed: 0 },
+    stats: { honey: 0, hatched: 0, lost: 0, hornets: 0, jars: 0, flowers: 0, stars: 0, wishes: 0 },
     seen: {},
     plan: { hornets: [], clouds: [], giant: -1 },
     spawnT: 0, nextId: 1, w: null,
@@ -180,33 +208,99 @@ function setAspect(s, aspect) {
 }
 function reach(s) { return Math.hypot(s.view.w / 2, s.view.h / 2) * 0.94; }
 
-/* ---------- a day ---------- */
-function startDay(s) {
-  s.phase = "day"; s.clock = 0; s.pt = 0; s.spawnT = 0.4;
-  s.today = { honey: 0, hatched: 0, lost: 0 };
-  s.flowers = []; s.hornets = []; s.clouds = []; s.offers = null;
-  for (const b of s.bees) { b.st = "home"; b.x = 0; b.y = 0; b.f = 0; b.h = 0; b.carry = 0; b.t = 0.2 + 0.6 * rnd(s); }
-  setAspect(s, s.view.aspect);
-  const sn = CFG.SEASONS[s.day], y = yearRow(s), len = dayLen(s);
-  const plan = { hornets: [], clouds: [], giant: lv(s, "giant") ? len * between(s, 0.3, 0.5) : -1 };
+/* ---------- a day ----------
+   What a day will bring is decided the night before, so night can say so:
+   choosing what to learn is a better choice when you know there are hornets
+   in the morning. Times are fractions of the day, because a hive that learns
+   to rise early has a longer one.                                          */
+function planDay(s, day) {
+  const sn = CFG.SEASONS[day], y = yearRow(s), t = tier(s);
+  const plan = { year: s.year, day: day, hornets: [], clouds: [], wasps: [], flow: -1, raid: -1, raidN: 0 };
 
   /* hornets: none until the hive has seen its first summer */
   let nh = 0;
-  if (s.year === 1) nh = [0, 0, 1, 1, 1, 1][s.day];
+  if (s.year === 1) nh = [0, 0, 1, 1, 1, 1][day];
   else {
     nh = (sn === "summer" ? 2 : 1) + Math.floor((s.year - 2) / 2);
-    if (y.hornets && sn === "summer") nh += y.hornets + tier(s);
+    if (y.hornets && sn === "summer") nh += y.hornets + t;
   }
   if (s.gentle) nh = Math.min(nh, 1);
-  for (let i = 0; i < nh; i++) plan.hornets.push(len * between(s, 0.18 + 0.6 * i / Math.max(1, nh), 0.26 + 0.6 * (i + 0.7) / Math.max(1, nh)));
+  for (let i = 0; i < nh; i++) plan.hornets.push(between(s, 0.18 + 0.6 * i / Math.max(1, nh), 0.26 + 0.6 * (i + 0.7) / Math.max(1, nh)));
+
+  /* a hornet who got home fed comes back with her sisters */
+  if (s.raid > 0 && s.year >= 2 && !s.gentle) { plan.raid = between(s, 0.3, 0.5); plan.raidN = Math.min(4, 2 + t); }
 
   /* rain: one shower in the first year, so it is met once and gently */
   let nc = 0;
-  if (s.year === 1) nc = s.day === 3 ? 1 : 0;
+  if (s.year === 1) nc = day === 3 ? 1 : 0;
   else nc = (rnd(s) < 0.55 ? 1 : 0) + (y.rain ? 1 : 0);
-  for (let i = 0; i < nc; i++) plan.clouds.push(len * between(s, 0.2 + 0.4 * i, 0.5 + 0.3 * i));
-  s.plan = plan;
-  emit(s, "dawn", { year: s.year, day: s.day, season: sn });
+  for (let i = 0; i < nc; i++) plan.clouds.push(between(s, 0.2 + 0.4 * i, 0.5 + 0.3 * i));
+
+  /* summer: for a few seconds every day, everything pours */
+  if (sn === "summer") plan.flow = between(s, 0.32, 0.62);
+
+  /* autumn: wasps, after the honey. One pair in the first year, on its last day */
+  if (sn === "autumn") {
+    const nw = s.gentle ? (day === CFG.SEASONS.length - 1 ? 1 : 0) : s.year === 1 ? (day === CFG.SEASONS.length - 1 ? 2 : 0) : Math.min(5, 2 + t + (day === CFG.SEASONS.length - 1 ? 1 : 0));
+    const at = between(s, 0.3, 0.6);
+    for (let i = 0; i < nw; i++) plan.wasps.push(at + i * 0.012);
+  }
+  return plan;
+}
+/* what the hive wants today: one small thing, never on the very first day */
+function makeWish(s) {
+  if (s.year === 1 && s.day === 0) return null;
+  const sn = CFG.SEASONS[s.day], g = goals(s), have = s.bees.length;
+  /* a good day for a hive this size, in this season: a little more than an
+     unhurried player brings home, so it is a wish and not a formality */
+  const base = { spring: [20, 4.5], summer: [45, 7], autumn: [30, 4] }[sn];
+  const pool = [["honey", 3, Math.max(25, Math.round((base[0] + base[1] * have) / 5) * 5)]];
+  if (sn !== "autumn" && have + s.brood.length < g.bees + 3) pool.push(["bees", 2.5, sn === "spring" ? 4 : 3]);
+  pool.push(["dry", 2, 2 + Math.floor(have / 8)]);
+  pool.push(["streak", 2, 12]);
+  if (growth(s) > 0.2) pool.push(["far", 1.5, 8 + Math.floor(have / 2)]);
+  if (!s.gentle && s.plan.hornets.length + (s.plan.raid >= 0 ? 1 : 0) > 0) pool.push(["safe", 1.5, 1]);
+  const open = pool.filter(function (p) { return p[0] !== s.lastWish; });
+  let total = 0; for (const p of open) total += p[1];
+  let r = rnd(s) * total, pick = open[0];
+  for (const p of open) { r -= p[1]; if (r <= 0) { pick = p; break; } }
+  s.lastWish = pick[0];
+  return { kind: pick[0], n: pick[2], done: false };
+}
+function wishGot(s) {
+  const w = s.wish, t = s.today;
+  if (!w) return 0;
+  if (w.kind === "honey") return Math.floor(t.honey);
+  if (w.kind === "bees") return t.hatched;
+  if (w.kind === "dry") return t.dry;
+  if (w.kind === "streak") return t.streak;
+  if (w.kind === "far") return t.far;
+  return w.done ? 1 : 0;
+}
+function checkWish(s) {
+  const w = s.wish;
+  if (!w || w.done || w.kind === "safe") return;
+  if (wishGot(s) >= w.n) { w.done = true; s.stats.wishes++; emit(s, "wish", { kind: w.kind, first: seeOnce(s, "wish") }); }
+}
+function startDay(s) {
+  s.phase = "day"; s.clock = 0; s.pt = 0; s.spawnT = 0.4;
+  s.today = { honey: 0, hatched: 0, lost: 0, dry: 0, far: 0, streak: 0, robbed: 0 };
+  s.flowers = []; s.hornets = []; s.clouds = []; s.offers = null;
+  s.streak = { sp: "", n: 0 }; s.flowT = 0; s.dew = 0;
+  for (const b of s.bees) { b.st = "home"; b.x = 0; b.y = 0; b.f = 0; b.h = 0; b.carry = 0; b.t = 0.2 + 0.6 * rnd(s); }
+  setAspect(s, s.view.aspect);
+  const sn = CFG.SEASONS[s.day], len = dayLen(s);
+  /* night made the plan, if there was a night; a year's first morning makes its own */
+  const p = (s.next && s.next.day === s.day && s.next.year === s.year) ? s.next : planDay(s, s.day);
+  s.next = null; s.raid = 0;
+  const secs = function (list) { return list.map(function (f) { return f * len; }); };
+  s.plan = {
+    hornets: secs(p.hornets), clouds: secs(p.clouds), wasps: secs(p.wasps),
+    flow: p.flow >= 0 ? p.flow * len : -1, raid: p.raid >= 0 ? p.raid * len : -1, raidN: p.raidN,
+    giant: lv(s, "giant") ? len * between(s, 0.3, 0.5) : -1
+  };
+  s.wish = makeWish(s);
+  emit(s, "dawn", { year: s.year, day: s.day, season: sn, wish: s.wish });
 }
 
 /* how many flowers should be open right now */
@@ -214,7 +308,9 @@ function want(s) {
   const sn = CFG.SEASONS[s.day], y = yearRow(s), u = s.clock / dayLen(s);
   let n = CFG.WANT[sn] * (0.72 + 0.7 * growth(s));
   n *= 0.5 + 0.5 * Math.pow(Math.sin(Math.PI * clamp(u * 0.92 + 0.08, 0, 1)), 0.7);
-  if (y.flowers) n *= y.flowers - 0.04 * tier(s);
+  if (y.flowers) n *= y.flowers;
+  n *= Math.max(0.5, 1 - CFG.THIN * Math.max(0, s.year - 4));               /* past the fourth year the meadow thins */
+  if (s.flowT > 0) n += 3;
   if (sn === "autumn" && s.day === CFG.SEASONS.length - 1) n *= 0.8;      /* the year runs down */
   n += lv(s, "bloom");
   if (s.year === 1 && s.day === 0 && s.clock < 10) n = Math.min(n, 2);     /* the first minute */
@@ -243,7 +339,7 @@ function addFlower(s, sp, x, y, opt) {
     id: s.nextId++, sp: sp, x: x, y: y, n: n0, n0: n0,
     seats: S.seats + (opt.giant ? 3 : 0), age: 0,
     life: between(s, S.life[0], S.life[1]) * (1 + 0.3 * lv(s, "scouts")) * (opt.giant ? 1.25 : 1),
-    st: "bud", on: false, wet: false, scouted: false, giant: !!opt.giant, held: !!opt.held,
+    st: "bud", on: false, wet: false, scouted: !!lv(s, "oldscouts"), flushed: false, giant: !!opt.giant, held: !!opt.held,
     dn: clamp(Math.hypot(x, y) / reach(s), 0, 1), a: rnd(s) * 6.283
   };
   s.flowers.push(f);
@@ -398,29 +494,56 @@ function huddle(s) {
 /* ---------- night: what the hive learns ---------- */
 function makeOffers(s) {
   const open = Object.keys(D.CARDS).filter(function (k) { return lv(s, k) < D.CARDS[k].max; });
+  const plain = open.filter(function (k) { return !D.CARDS[k].gold; }), gold = open.filter(function (k) { return D.CARDS[k].gold; });
   if (!open.length) return [];
-  if (!Object.keys(s.cards).length && s.year === 1 && s.day === 0) return D.FIRST_OFFER.slice();
-  const sn = CFG.SEASONS[s.day], out = [];
-  const weight = function (k) {
-    if (k === "winterbees" || k === "propolis") return sn === "spring" ? 0.25 : sn === "summer" ? 1 : 2.2;
-    if (k === "guards") return s.year === 1 && s.day < 1 ? 0.2 : 1.2;
-    if (k === "jelly" || k === "nurses" || k === "twins") return sn === "autumn" ? 0.3 : 1.2;
-    return 1;
-  };
-  const pool = open.map(function (k) { return [k, weight(k)]; });
-  while (out.length < 3 && pool.length) {
-    let total = 0; for (const p of pool) total += p[1];
-    let r = rnd(s) * total, at = 0;
-    for (let i = 0; i < pool.length; i++) { r -= pool[i][1]; if (r <= 0) { at = i; break; } }
-    out.push(pool[at][0]); pool.splice(at, 1);
+  let out = [];
+  if (!Object.keys(s.cards).length && s.year === 1 && s.day === 0) out = D.FIRST_OFFER.slice();
+  else {
+    const sn = CFG.SEASONS[s.day];
+    const weight = function (k) {
+      if (k === "winterbees" || k === "propolis") return sn === "spring" ? 0.25 : sn === "summer" ? 1 : 2.2;
+      if (k === "guards") return s.year === 1 && s.day < 1 ? 0.2 : 1.2;
+      if (k === "jelly" || k === "nurses" || k === "twins") return sn === "autumn" ? 0.3 : 1.2;
+      return 1;
+    };
+    const pool = plain.map(function (k) { return [k, weight(k)]; });
+    while (out.length < 3 && pool.length) {
+      let total = 0; for (const p of pool) total += p[1];
+      let r = rnd(s) * total, at = 0;
+      for (let i = 0; i < pool.length; i++) { r -= pool[i][1]; if (r <= 0) { at = i; break; } }
+      out.push(pool[at][0]); pool.splice(at, 1);
+    }
+  }
+  /* the day's wish was granted: a fourth choice, and it is a gold one */
+  if (s.wish && s.wish.done) {
+    const sn = CFG.SEASONS[s.day];
+    const fit = gold.filter(function (k) {
+      if (k === "fatbees") return sn !== "spring";
+      if (k === "drifters" || k === "oldscouts" || k === "secondflush") return s.day < CFG.SEASONS.length - 1;
+      return true;
+    });
+    if (fit.length) out.push(fit[Math.floor(rnd(s) * fit.length)]);
   }
   return out;
+}
+/* three other lessons, for honey: a real price, because winter wants it too */
+function reroll(s) {
+  if (s.phase !== "night" || !s.offers || !s.offers.length) return false;
+  const cost = rerollCost(s);
+  if (s.honey < cost) { emit(s, "noHoney", { cost: cost, reroll: true }); return false; }
+  s.honey -= cost; s.rerolls = (s.rerolls || 0) + 1;
+  const had = s.offers.slice();
+  /* never the same three back */
+  for (let i = 0; i < 6; i++) { s.offers = makeOffers(s); if (s.offers.slice(0, 3).some(function (k) { return had.indexOf(k) < 0; })) break; }
+  emit(s, "reroll", { offers: s.offers, cost: cost });
+  return true;
 }
 function pickCard(s, id) {
   if (s.phase !== "night") return false;
   if (id && s.offers && s.offers.indexOf(id) >= 0) {
     s.cards[id] = lv(s, id) + 1;
-    emit(s, "learned", { id: id, level: s.cards[id] });
+    if (id === "drifters") for (let i = 0; i < 4; i++) { s.bees.push(newBee(s)); s.peak = Math.max(s.peak, s.bees.length); }
+    emit(s, "learned", { id: id, level: s.cards[id], gold: !!D.CARDS[id].gold });
   }
   s.offers = null;
   s.day++;
@@ -478,7 +601,8 @@ function jarLabel(s) {
   let total = 0, top = "", topV = 0;
   for (const k in s.honeyBy) { total += s.honeyBy[k]; if (s.honeyBy[k] > topV) { topV = s.honeyBy[k]; top = k; } }
   const share = total > 0 ? topV / total : 0;
-  if (share >= 0.5) return { sp: top, share: share, pure: share >= 0.7, name: D.SPECIES[top].name + " honey" };
+  /* a year has three seasons of flowers in it, so two fifths from one kind is a lot */
+  if (share >= 0.4) return { sp: top, share: share, pure: share >= 0.6, name: D.SPECIES[top].name + " honey" };
   return { sp: top, share: share, pure: false, name: "Wildflower honey" };
 }
 function endYear(s) {
@@ -488,8 +612,14 @@ function endYear(s) {
   s.stats.jars += jars;
   const label = jarLabel(s);
   s.phase = "thaw"; s.pt = 0;
+  /* one star for seeing spring; two and three for what the hive could spare,
+     measured against what that winter asked of it */
+  const ask = Math.min(CFG.NEED * Math.pow(CFG.NEED_UP, s.year - 1), CFG.CELLS_MAX * CFG.CELL * 0.92);
+  const t2 = Math.max(2, Math.round(ask * 0.5 / CFG.JAR)), t3 = Math.max(4, Math.round(ask * 1.1 / CFG.JAR));
+  const stars = 1 + (jars >= t2 ? 1 : 0) + (jars >= t3 ? 1 : 0);
+  s.stats.stars += stars;
   emit(s, "yearEnd", {
-    year: s.year, name: yearRow(s).name, jars: jars, label: label, bees: s.bees.length,
+    year: s.year, name: yearRow(s).name, jars: jars, label: label, bees: s.bees.length, stars: stars, t2: t2, t3: t3,
     thin: !!s.w.thin, saved: s.w.saved, huddles: s.w.gusts.filter(function (g) { return g.hit; }).length,
     gusts: s.w.gusts.length, first: seeOnce(s, "thaw")
   });
@@ -497,7 +627,7 @@ function endYear(s) {
 /* Spring. The bees that wintered are old and will not see summer, and most
    of what the hive learned went with the bees who learned it. It keeps a
    little: the player chooses which.                                        */
-function keepCount(s) { return s.gentle ? 3 : CFG.KEEP; }
+function keepCount(s) { return (s.gentle ? 3 : CFG.KEEP) + lv(s, "oldcomb"); }
 function nextYear(s, keep) {
   if (s.phase !== "thaw") return false;
   const owned = Object.keys(s.cards), kept = {};
@@ -511,7 +641,7 @@ function nextYear(s, keep) {
   s.bees.length = Math.min(s.bees.length, carry);
   while (s.bees.length < 5) s.bees.push(newBee(s));
   s.peak = s.bees.length;
-  s.brood = []; s.started = false;
+  s.brood = []; s.started = false; s.rerolls = 0; s.raid = 0; s.next = null; s.lastDay = 0;
   /* last year's comb is old and dark; the bees draw fresh wax as they need it */
   s.cells = Math.max(CFG.CELLS0, Math.ceil(s.honey / CFG.CELL) + 1);
   startDay(s);
@@ -550,10 +680,19 @@ function stepOnce(s, dt) {
       if (s.spawnT <= 0 && s.clock < len * 0.86) {
         let open = 0;
         for (const f of s.flowers) if (f.st !== "wilt") open++;
-        if (open < want(s)) { spawnFlower(s); s.spawnT = between(s, 0.9, 1.9); } else s.spawnT = 0.5;
+        if (open < want(s)) { spawnFlower(s); s.spawnT = s.flowT > 0 ? 0.45 : between(s, 0.9, 1.9); } else s.spawnT = 0.5;
       }
       if (s.plan.giant >= 0 && s.clock >= s.plan.giant) { s.plan.giant = -1; spawnFlower(s, { giant: true }); }
       while (s.plan.hornets.length && s.clock >= s.plan.hornets[0]) { s.plan.hornets.shift(); spawnHornet(s); }
+      while (s.plan.wasps.length && s.clock >= s.plan.wasps[0]) { s.plan.wasps.shift(); spawnHornet(s, "wasp"); }
+      if (s.plan.raid >= 0 && s.clock >= s.plan.raid) {
+        s.plan.raid = -1;
+        const side = Math.floor(rnd(s) * 4);
+        emit(s, "raid", { n: s.plan.raidN });
+        for (let i = 0; i < s.plan.raidN; i++) spawnHornet(s, "raider", side);
+      }
+      if (s.plan.flow >= 0 && s.clock >= s.plan.flow) { s.plan.flow = -1; s.flowT = CFG.FLOW; s.spawnT = 0; emit(s, "flow", { on: true, first: seeOnce(s, "flow") }); }
+      if (s.flowT > 0) { s.flowT -= dt; if (s.flowT <= 0) { s.flowT = 0; emit(s, "flow", { on: false }); } }
       while (s.plan.clouds.length && s.clock >= s.plan.clouds[0]) { s.plan.clouds.shift(); spawnCloud(s); }
       if (s.clock >= len) startDusk(s);
     }
@@ -567,6 +706,7 @@ function stepOnce(s, dt) {
   stepFlowers(s, dt);
   stepBees(s, dt);
   stepHornets(s, dt);
+  checkWish(s);
 }
 
 function stepBrood(s, dt) {
@@ -592,15 +732,23 @@ function startDusk(s) {
     if (b.st === "work") { takeLoad(s, b, flowerById(s, b.f)); }
     else if (b.st !== "home") { b.st = "back"; b.h = 0; }
   }
+  s.flowT = 0;
+  /* a day with hornets in it and no bee lost: that wish is granted at dusk */
+  if (s.wish && s.wish.kind === "safe" && !s.wish.done && s.today.lost === 0) { s.wish.done = true; s.stats.wishes++; emit(s, "wish", { kind: "safe", first: seeOnce(s, "wish") }); }
   emit(s, "dusk", { first: seeOnce(s, "dusk") });
 }
 function startNight(s) {
   s.phase = "night"; s.pt = 0;
+  /* a hornet still out at dusk with a bee in her jaws got home with it too */
+  for (const h of s.hornets) if (h.fed && h.kind !== "wasp" && h.st !== "dead" && s.year >= 2 && !s.gentle) s.raid = (s.raid || 0) + 1;
   s.flowers = []; s.hornets = []; s.clouds = [];
   for (const b of s.bees) { b.st = "home"; b.x = 0; b.y = 0; b.h = 0; b.f = 0; }
   s.offers = makeOffers(s);
+  s.lastDay = s.today.honey;
   const last = s.day >= CFG.SEASONS.length - 1;
-  emit(s, "night", { offers: s.offers, today: s.today, last: last, season: CFG.SEASONS[s.day] });
+  /* tomorrow is decided now, so night can say what is coming */
+  s.next = last ? null : planDay(s, s.day + 1);
+  emit(s, "night", { offers: s.offers, today: s.today, last: last, season: CFG.SEASONS[s.day], wish: s.wish, next: s.next });
 }
 
 function stepFlowers(s, dt) {
@@ -619,7 +767,15 @@ function stepFlowers(s, dt) {
       f.life += 9;
       emit(s, "refresh", { id: f.id, x: f.x, y: f.y, first: seeOnce(s, "refresh") });
     }
-    if (f.n <= 0 && !(c[f.id] > 0)) { f.st = "wilt"; f.age = 0; emit(s, "dry", { id: f.id, x: f.x, y: f.y, sp: f.sp }); continue; }
+    if (f.n <= 0 && !(c[f.id] > 0)) {
+      s.today.dry++;
+      if (lv(s, "secondflush") && !f.flushed && s.phase === "day") {
+        f.flushed = true; f.n = Math.ceil(f.n0 * 0.5); f.life = Math.max(f.life, f.age + 12);
+        emit(s, "refresh", { id: f.id, x: f.x, y: f.y, flush: true });
+        continue;
+      }
+      f.st = "wilt"; f.age = 0; emit(s, "dry", { id: f.id, x: f.x, y: f.y, sp: f.sp }); continue;
+    }
     if (f.age >= f.life && !f.wet) { f.st = "wilt"; f.age = 0; emit(s, "wilt", { id: f.id, x: f.x, y: f.y, left: f.n, on: f.on }); }
   }
 }
@@ -628,8 +784,8 @@ function takeLoad(s, b, f) {
   if (f && f.n > 0) {
     f.n--;
     const S = D.SPECIES[f.sp];
-    b.carry = S.value * (1 + 0.2 * lv(s, "tongue")) * (f.dn > 0.5 ? 1 + 0.25 * lv(s, "dance") : 1);
-    b.sp = f.sp;
+    b.carry = S.value * (1 + 0.2 * lv(s, "tongue")) * (f.dn > 0.5 ? 1 + 0.25 * lv(s, "dance") : 1) * qm(s, "load", 1) * (s.flowT > 0 ? CFG.FLOW_LOAD : 1);
+    b.sp = f.sp; b.far = f.dn > 0.6;
   }
   b.st = "back";
 }
@@ -668,11 +824,20 @@ function stepBees(s, dt) {
     } else if (b.st === "back") {
       if (moveTo(b, 0, 0, v)) {
         if (b.carry > 0) {
-          const amt = b.carry, spc = b.sp;
+          const spc = b.sp, st = s.streak;
+          if (spc === st.sp) st.n++;
+          else {
+            if (streakBonus(s) > 0) emit(s, "streakLost", { n: st.n, sp: st.sp });
+            st.sp = spc; st.n = 1;
+          }
+          const bonus = streakBonus(s), amt = b.carry * (1 + bonus);
           b.carry = 0;
+          s.today.streak = Math.max(s.today.streak, st.n);
+          if (b.far) s.today.far++;
           const before = Math.floor(s.honey / CFG.CELL);
           addHoney(s, amt, spc);
-          emit(s, "deliver", { amt: amt, sp: spc, first: seeOnce(s, "deliver"), cell: Math.floor(s.honey / CFG.CELL) > before });
+          emit(s, "deliver", { amt: amt, sp: spc, first: seeOnce(s, "deliver"), cell: Math.floor(s.honey / CFG.CELL) > before,
+                               streak: st.n, bonus: bonus, firstStreak: bonus > 0 && seeOnce(s, "streak") });
         }
         b.st = "home"; b.t = CFG.DWELL;
       }
@@ -685,48 +850,65 @@ function stepBees(s, dt) {
   }
   if (s.started && s.phase === "day" && idle >= 3 && s.clock > 8 && seeOnce(s, "idle")) emit(s, "idle", { n: idle });
   s.idle = idle;
+  /* honeydew: bees with no flower lick the leaves instead. A little, slowly */
+  if (lv(s, "honeydew") && s.started && s.phase === "day" && idle > 0) {
+    s.dew += idle * dt / 9;
+    while (s.dew >= 1) { s.dew -= 1; addHoney(s, 1, ""); emit(s, "dew", {}); }
+  }
 }
 
-/* ---------- hornets ---------- */
-function spawnHornet(s) {
-  if (s.bees.length <= 4) return;
-  const hw = s.view.w / 2, hh = s.view.h / 2, side = Math.floor(rnd(s) * 4);
+/* ---------- hornets, and in autumn wasps ----------
+   A hornet hunts bees where they are thickest. A raider is a hornet who
+   came because a scout got home. A wasp wants the honey, not the bees: she
+   goes straight to the comb and carries it off a mouthful at a time. All
+   three are answered the same way, with a tap.                             */
+function spawnHornet(s, kind, side) {
+  kind = kind || "hornet";
+  if (kind !== "wasp" && s.bees.length <= 4) return;
+  if (kind === "wasp" && s.honey < CFG.ROB * 2) return;
+  const hw = s.view.w / 2, hh = s.view.h / 2;
+  if (side === undefined) side = Math.floor(rnd(s) * 4);
   const p = side === 0 ? { x: between(s, -hw, hw) * 0.7, y: -hh } : side === 1 ? { x: hw, y: between(s, -hh, hh) * 0.7 }
           : side === 2 ? { x: between(s, -hw, hw) * 0.7, y: hh } : { x: -hw, y: between(s, -hh, hh) * 0.7 };
+  const wasp = kind === "wasp", shim = lv(s, "shimmer");
   const h = {
-    id: s.nextId++, x: p.x * 0.97, y: p.y * 0.97, ex: p.x * 1.25, ey: p.y * 1.25, a: Math.atan2(-p.y, -p.x),
-    st: "warn", t: CFG.HORNET_WARN, heat: 0, took: 0, target: 0, called: false, retarget: 4, ball: 0,
-    need: Math.min(9, 3 + Math.ceil(s.year / 1.5)), greed: s.gentle ? 1 : Math.min(5, 1 + s.year)
+    id: s.nextId++, kind: kind, x: p.x * 0.97, y: p.y * 0.97, ex: p.x * 1.25, ey: p.y * 1.25, a: Math.atan2(-p.y, -p.x),
+    st: "warn", t: wasp ? CFG.HORNET_WARN * 0.6 : CFG.HORNET_WARN, heat: 0, took: 0, target: 0, called: false, retarget: 4, ball: 0, fed: false,
+    need: wasp ? 2 : Math.min(9, 3 + Math.ceil(s.year / 1.5)),
+    greed: wasp ? CFG.ROB_MAX : s.gentle ? 1 : Math.max(1, Math.min(5, 1 + s.year) - shim)
   };
   s.hornets.push(h);
-  emit(s, "hornetWarn", { id: h.id, x: h.x, y: h.y, first: seeOnce(s, "hornetWarn") });
+  emit(s, "hornetWarn", { id: h.id, kind: kind, x: h.x, y: h.y, first: seeOnce(s, wasp ? "waspWarn" : "hornetWarn") });
 }
 function hornetTarget(s, h) {
-  /* she goes where the bees are thickest */
-  const c = counts(s);
-  let best = null, n = 0;
-  for (const f of s.flowers) if (f.st === "open" && (c[f.id] || 0) > n) { n = c[f.id]; best = f; }
-  if (best) { h.target = best.id; return { x: best.x, y: best.y }; }
+  /* she goes where the bees are thickest; a wasp goes to the comb */
+  if (h.kind !== "wasp") {
+    const c = counts(s);
+    let best = null, n = 0;
+    for (const f of s.flowers) if (f.st === "open" && (c[f.id] || 0) > n) { n = c[f.id]; best = f; }
+    if (best) { h.target = best.id; return { x: best.x, y: best.y }; }
+  }
   h.target = 0;
-  const r = hiveR(s) + 0.03, a = Math.atan2(h.y, h.x);
+  const r = hiveR(s) * (h.kind === "wasp" ? 0.8 : 1) + (h.kind === "wasp" ? 0 : 0.03), a = Math.atan2(h.y, h.x);
   return { x: r * Math.cos(a), y: r * Math.sin(a) };
 }
 function stepHornets(s, dt) {
   for (let i = s.hornets.length - 1; i >= 0; i--) {
-    const h = s.hornets[i];
+    const h = s.hornets[i], wasp = h.kind === "wasp";
     let ball = 0;
     for (const b of s.bees) if (b.h === h.id && b.st === "ball") ball++;
     h.ball = ball;
     if (h.st === "warn") {
       h.t -= dt;
-      if (h.t <= 0) { h.st = "in"; emit(s, "hornetIn", { id: h.id, first: seeOnce(s, "hornetIn") }); }
+      if (h.t <= 0) { h.st = "in"; emit(s, "hornetIn", { id: h.id, kind: h.kind, first: seeOnce(s, wasp ? "wasp" : "hornetIn") }); }
     } else if (h.st === "in" || h.st === "hunt") {
       if (ball > 0) {
         /* she cannot hunt with bees on her */
-        h.heat += Math.min(1.5, ball / h.need) * dt / (CFG.BALL / (1 + 0.6 * lv(s, "guards")));
+        const secs = CFG.BALL * (wasp ? 0.45 : 1) / ((1 + 0.6 * lv(s, "guards")) * qm(s, "ball", 1));
+        h.heat += Math.min(1.5, ball / h.need) * dt / secs;
         if (h.heat >= 1) {
           h.st = "dead"; h.t = 0.8; s.stats.hornets++;
-          emit(s, "hornetDown", { id: h.id, x: h.x, y: h.y, first: seeOnce(s, "hornetDown") });
+          emit(s, "hornetDown", { id: h.id, kind: h.kind, x: h.x, y: h.y, first: seeOnce(s, "hornetDown") });
           continue;
         }
       } else {
@@ -735,11 +917,17 @@ function stepHornets(s, dt) {
         let tgt = (f && f.st === "open") ? { x: f.x, y: f.y } : null;
         if (!tgt || (h.st === "hunt" && h.retarget <= 0)) { tgt = hornetTarget(s, h); h.retarget = 4; }
         h.retarget -= dt;
-        if (moveTo(h, tgt.x, tgt.y, CFG.HORNET_SPEED * dt) && h.st === "in") { h.st = "hunt"; h.t = CFG.SNATCH * 0.6; }
+        if (moveTo(h, tgt.x, tgt.y, CFG.HORNET_SPEED * (wasp ? 1.7 : 1) * dt) && h.st === "in") { h.st = "hunt"; h.t = wasp ? CFG.ROB_EVERY * 0.7 : CFG.SNATCH * (lv(s, "shimmer") ? 1.5 : 1) * 0.6; }
         if (h.st === "hunt") {
           h.t -= dt;
-          if (h.t <= 0) {
-            h.t = CFG.SNATCH;
+          if (h.t <= 0 && wasp) {
+            h.t = CFG.ROB_EVERY;
+            const amt = Math.min(CFG.ROB, s.honey);
+            s.honey -= amt; h.took += amt; s.today.robbed += amt;
+            emit(s, "rob", { id: h.id, x: h.x, y: h.y, amt: amt });
+            if (h.took >= h.greed || s.honey <= 0) h.st = "flee";
+          } else if (h.t <= 0) {
+            h.t = CFG.SNATCH * (lv(s, "shimmer") ? 1.5 : 1);
             let prey = null, pd = 0.1;
             for (const b of s.bees) {
               if (b.st === "home" || b.h) continue;
@@ -747,7 +935,7 @@ function stepHornets(s, dt) {
               if (d < pd) { pd = d; prey = b; }
             }
             if (prey && s.bees.length > 3) {
-              loseBee(s, prey, "hornet"); h.took++;
+              loseBee(s, prey, "hornet"); h.took++; h.fed = true;
               emit(s, "snatch", { id: h.id, x: h.x, y: h.y });
               if (h.took >= h.greed) h.st = "flee";
             }
@@ -757,7 +945,13 @@ function stepHornets(s, dt) {
       /* bees who have learned to guard need no telling, close to home */
       if (!h.called && lv(s, "guards") && Math.hypot(h.x, h.y) < hiveR(s) + 0.2) { callGuards(s, h); emit(s, "ballCall", { id: h.id, x: h.x, y: h.y, auto: true }); }
     } else if (h.st === "flee") {
-      if (moveTo(h, h.ex, h.ey, CFG.HORNET_SPEED * 1.6 * dt)) { s.hornets.splice(i, 1); emit(s, "hornetGone", { took: h.took }); }
+      if (moveTo(h, h.ex, h.ey, CFG.HORNET_SPEED * 1.6 * dt)) {
+        s.hornets.splice(i, 1);
+        /* she got home fed. From the second year on, that has a price */
+        const back = h.fed && !wasp && s.year >= 2 && !s.gentle;
+        if (back) s.raid = (s.raid || 0) + 1;
+        emit(s, "hornetGone", { took: h.took, kind: h.kind, back: back && s.raid === 1, first: back && seeOnce(s, "escaped") });
+      }
     } else if (h.st === "dead") {
       h.t -= dt;
       if (h.t <= 0) s.hornets.splice(i, 1);
@@ -795,15 +989,28 @@ function deserialize(str) {
   const s = JSON.parse(str);
   if (!s || s.v !== 1 || !Array.isArray(s.bees)) return null;
   s.events = [];
+  /* a hive saved before there were streaks, wishes and queens gets them now */
+  if (!D.QUEENS[s.queen]) s.queen = "meadow";
+  if (!s.streak) s.streak = { sp: "", n: 0 };
+  for (const k of ["lastDay", "rerolls", "raid", "dew", "flowT"]) if (typeof s[k] !== "number") s[k] = 0;
+  if (s.wish === undefined) s.wish = null;
+  if (s.next === undefined) s.next = null;
+  if (typeof s.lastWish !== "string") s.lastWish = "";
+  for (const k of ["dry", "far", "streak", "robbed"]) if (typeof s.today[k] !== "number") s.today[k] = 0;
+  for (const k of ["stars", "wishes"]) if (typeof s.stats[k] !== "number") s.stats[k] = 0;
+  for (const k of ["wasps"]) if (!Array.isArray(s.plan[k])) s.plan[k] = [];
+  for (const k of ["flow", "raid"]) if (typeof s.plan[k] !== "number") s.plan[k] = -1;
+  for (const h of s.hornets) if (!h.kind) h.kind = "hornet";
   return s;
 }
 
 const api = {
   CFG: CFG, SPIRAL: SPIRAL, cellXY: cellXY, honeyCellIndex: honeyCellIndex, hiveR: hiveR,
   create: create, step: step, setAspect: setAspect, goals: goals, season: season, dayLen: dayLen,
-  eggCost: eggCost, growth: growth, reach: reach, counts: counts, yearRow: yearRow, lv: lv,
+  eggCost: eggCost, growth: growth, reach: reach, counts: counts, yearRow: yearRow, lv: lv, tier: tier,
+  streakBonus: streakBonus, streakCap: streakCap, wishGot: wishGot, rerollCost: rerollCost,
   tapFlower: tapFlower, tapQueen: tapQueen, tapHornet: tapHornet, huddle: huddle,
-  pickCard: pickCard, nextYear: nextYear, keepCount: keepCount, jarLabel: jarLabel,
+  pickCard: pickCard, reroll: reroll, nextYear: nextYear, keepCount: keepCount, jarLabel: jarLabel,
   serialize: serialize, deserialize: deserialize
 };
 root.HiveSim = api;

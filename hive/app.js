@@ -30,6 +30,8 @@ const store = (function () {
   const calm = !!(self.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   d.set = Object.assign({ sound: true, music: true, haptic: true, calm: calm, gentle: false }, d.set || {});
   d.notes = d.notes || {}; d.cellar = d.cellar || []; d.best = d.best || { years: 0, jars: 0 }; d.tut = d.tut || {};
+  /* stars are kept across every hive: they are what a keeper is, not what a hive was */
+  d.stars = d.stars || 0; d.queen = D.QUEENS[d.queen] ? d.queen : "meadow"; d.best.yearJars = d.best.yearJars || 0;
   return d;
 })();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* private mode: play on without it */ } }
@@ -47,7 +49,8 @@ let nightAmt = 0, winterAmt = 0, last = 0, mixT = 0, snap = true;
 /* ?speed=4 runs the world fast. It is for tools/hive-open-check.js and for
    looking at winter without waiting for it; nothing in the game sets it. */
 const SPEED = Math.max(0.25, Math.min(12, +(new URLSearchParams(location.search).get("speed")) || 1));
-let flowerTaps = 0, layT = 0, enterT = 0, idleT = 0, thinT = 0, goalHintT = 0, pendingSheet = null, focusIx = -1;
+let flowerTaps = 0, layT = 0, enterT = 0, idleT = 0, thinT = 0, goalHintT = 0, streakHintT = 0, wishHintT = 0, pendingSheet = null, focusIx = -1;
+let lostAt = 0;
 const shown = {};
 
 /* ---------- small helpers ---------- */
@@ -55,6 +58,20 @@ function icon(name) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="t
 function buzz(p) { if (store.set.haptic && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) { /* not allowed here */ } } }
 function say(t) { $("live").textContent = t; }
 function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+function rankOf(n) {
+  let i = 0;
+  while (i + 1 < D.RANKS.length && n >= D.RANKS[i + 1][0]) i++;
+  return { name: D.RANKS[i][1], next: D.RANKS[i + 1] ? D.RANKS[i + 1][0] : 0, nextName: D.RANKS[i + 1] ? D.RANKS[i + 1][1] : "" };
+}
+function queensOpen(n) { return Object.keys(D.QUEENS).filter(function (k) { return D.QUEENS[k].stars <= n; }); }
+/* the next thing stars will bring, and how far off it is: the reason to keep another hive */
+function nextQueen(n) {
+  let best = null;
+  for (const k of Object.keys(D.QUEENS)) if (D.QUEENS[k].stars > n && (!best || D.QUEENS[k].stars < best.stars)) best = D.QUEENS[k];
+  return best ? { name: best.name, stars: best.stars, more: best.stars - n } : null;
+}
+function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+const STAR = '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6L12 16.7 6.5 19.6l1.2-6L3.2 9.4l6.1-.8z"/>';
 function jarSvg(col) {
   return '<svg viewBox="0 0 38 46" aria-hidden="true"><rect class="lid" x="9" y="2" width="20" height="7" rx="2"/>' +
     '<path class="glass" d="M8 9h22c3 2 4 5 4 8v20a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V17c0-3 1-6 4-8z"/>' +
@@ -66,7 +83,8 @@ function jarSvg(col) {
 function fit() {
   W = innerWidth; H = innerHeight;
   gfx.resize(W, H, Math.min(2, self.devicePixelRatio || 1));
-  const hud = $("hud"), top = hud.classList.contains("hide") ? 20 : hud.getBoundingClientRect().bottom + 8;
+  /* the strip, and under it the line the day's wish sits on */
+  const hud = $("hud"), top = hud.classList.contains("hide") ? 20 : hud.getBoundingClientRect().bottom + 40;
   play = { x: 0, y: top, w: W, h: Math.max(120, H - top - 22) };
   if (s) Sim.setAspect(s, play.w / play.h);
   if (demo) Sim.setAspect(demo, play.w / play.h);
@@ -160,7 +178,11 @@ function onEvent(st, e, quiet) {
       break;
     case "deliver": {
       const col = D.SPECIES[e.sp] ? D.SPECIES[e.sp].honey : "#ffd45e", i = cellOfHoney(st);
-      gfx.drop(i, col); play1("deliver", e.amt);
+      gfx.drop(i, col); play1("deliver", e);
+      if (!quiet && e.bonus > 0) {
+        gfx.G.streakPop = 1;
+        if (e.firstStreak) { fileNote("streak"); if (!store.tut.streak) { store.tut.streak = 1; streakHintT = 8; save(); } }
+      }
       if (e.cell) {
         const p = Sim.cellXY(i);
         gfx.popCell(i); gfx.burst(gfx.sx(p.x), gfx.sy(p.y), "#fff3b8", 6, 70, { life: 0.5, kind: "star", r: 2.6 });
@@ -198,7 +220,40 @@ function onEvent(st, e, quiet) {
       break;
     }
     case "noHoney":
+      if (e.reroll) break;
       play1("no"); if (!quiet) { gfx.float(gfx.sx(0), gfx.sy(0) - 26, "An egg costs " + e.cost + " honey", "#ffd9c9", 15); gfx.G.shake = 0.35; }
+      break;
+    case "streakLost":
+      /* said only when it was a streak worth the name, and not over and over:
+         somebody working every flower at once breaks one every few seconds */
+      if (quiet || e.n < 7 || performance.now() - lostAt < 5000) break;
+      lostAt = performance.now();
+      snd.play("streakLost"); gfx.G.streakPop = 0;
+      gfx.float(gfx.sx(0), gfx.sy(0) - gfx.G.hiveR * gfx.G.cam.scale * 1.2 - 26, "Streak broken", "#ffd9c9", 15);
+      break;
+    case "dew":
+      gfx.drop(cellOfHoney(st), "#d9e88a"); if (!quiet) bump("mHoney");
+      break;
+    case "wish":
+      if (quiet) break;
+      snd.play("wish"); buzz([14, 40, 14, 40, 30]); wishHintT = 0;
+      say("The day's wish is granted. A gold lesson tonight.");
+      break;
+    case "flow":
+      if (quiet || !e.on) break;
+      snd.play("flow"); banner("The flow is on", "Every load is bigger while it lasts.", 2.6); fileNote("flow"); buzz([10, 30, 10, 30, 10]);
+      break;
+    case "raid":
+      if (quiet) break;
+      snd.play("raid"); banner("A raid", "She came back with her sisters.", 2.8); buzz([60, 50, 60]);
+      break;
+    case "rob":
+      gfx.burst(x, y, "#ffd45e", 6, 90, { life: 0.5, r: 2.6, g: 160 }); play1("rob");
+      if (!quiet) { gfx.float(x, y - 18, "−" + Math.round(e.amt) + " honey", "#ffb3a0", 14); bump("mHoney"); }
+      break;
+    case "hornetGone":
+      if (quiet || !e.back) break;
+      snd.play("no"); banner("She got away", "Tomorrow she brings her sisters.", 3); fileNote("escaped");
       break;
     case "nurseryFull":
       play1("no"); if (!quiet) gfx.float(gfx.sx(0), gfx.sy(0) - 26, "The nursery is full", "#ffd9c9", 15);
@@ -210,21 +265,26 @@ function onEvent(st, e, quiet) {
       if (e.on || e.left > 0) play1("wilt");
       break;
     case "hornetWarn":
-      play1("hornetWarn"); if (!quiet) { buzz([40, 60, 40]); say("A hornet is coming."); }
+      play1(e.kind === "wasp" ? "waspWarn" : "hornetWarn");
+      if (!quiet) { buzz([40, 60, 40]); say(e.kind === "wasp" ? "A wasp is coming for the honey." : "A hornet is coming."); }
       break;
-    case "hornetIn": if (!quiet) fileNote("hornetIn"); break;
+    case "hornetIn": if (!quiet) fileNote(e.kind === "wasp" ? "wasp" : "hornetIn"); break;
     case "snatch":
       gfx.burst(x, y, "#ff7a5c", 10, 130, { life: 0.5 }); gfx.G.shake = 1; play1("snatch");
       if (!quiet) { gfx.float(x, y - 20, "She took a bee", "#ffb3a0", 15); buzz(60); bump("mBees"); }
       break;
     case "ballCall":
       gfx.ring(x, y, "#fff3b8", 60, 14, 0.4, 4); play1("ballCall");
-      if (!quiet && !e.auto) { buzz(16); if (!store.tut.hornet) { store.tut.hornet = 1; save(); } }
+      if (!quiet && !e.auto) {
+        buzz(16);
+        const hh = st.hornets.find(function (q) { return q.id === e.id; }), key = hh && hh.kind === "wasp" ? "wasp" : "hornet";
+        if (!store.tut[key]) { store.tut[key] = 1; save(); }
+      }
       break;
     case "hornetDown":
       gfx.burst(x, y, "#ffb04a", 26, 220, { life: 0.9, kind: "star", r: 3.4 }); gfx.ring(x, y, "#ffffff", 8, 70, 0.6, 5);
       gfx.G.shake = 0.6; play1("hornetDown");
-      if (!quiet) { gfx.float(x, y - 22, "Too hot for her!", "#fff3b8", 18); buzz([20, 40, 30]); fileNote("hornetDown"); }
+      if (!quiet) { gfx.float(x, y - 22, e.kind === "wasp" ? "Seen off!" : "Too hot for her!", "#fff3b8", 18); buzz([20, 40, 30]); fileNote("hornetDown"); }
       break;
     case "lost": break;
     case "rain": play1("rain"); if (!quiet) { fileNote("rain"); say("Rain is crossing the meadow."); } break;
@@ -249,10 +309,11 @@ function onEvent(st, e, quiet) {
       store.run = Sim.serialize(st);
       if (e.day === 4) { store.rewind = store.run; store.rewindYear = st.year; }
       save();
-      if (store.tut.flower || e.year > 1 || e.day > 0) banner(e.season.charAt(0).toUpperCase() + e.season.slice(1), "Year " + e.year + " · day " + (e.day + 1) + " of " + C.SEASONS.length, 2.4);
+      if (store.tut.flower || e.year > 1 || e.day > 0) banner(cap(e.season), "Year " + e.year + " · day " + (e.day + 1) + " of " + C.SEASONS.length, 2.4);
+      if (e.wish && !store.tut.wish) wishHintT = 9;
       say(e.season + ", day " + (e.day + 1) + ".");
       break;
-    case "learned": break;
+    case "learned": if (!quiet && e.gold) snd.play("gold"); break;
     case "winter":
       if (quiet) break;
       snd.setSeason("winter"); banner("Winter", "Hold together."); fileNote("winter");
@@ -310,6 +371,24 @@ function hud() {
   if (shown.arc !== off) { shown.arc = off; $("clockArc").style.strokeDashoffset = off; }
   const cls = winter ? "chip winter" : nightNow ? "chip night" : "chip";
   if (shown.clockCls !== cls) { shown.clockCls = cls; $("clock").className = cls; }
+  /* the day's wish: one line, and how far along it is */
+  const w = (s.phase === "day" || s.phase === "dusk") ? s.wish : null, got = w ? Math.min(w.n, Sim.wishGot(s)) : 0;
+  const failed = !!w && w.kind === "safe" && !w.done && s.today.lost > 0;
+  const wKey = w ? w.kind + "|" + w.n + "|" + w.done + "|" + got + "|" + failed : "";
+  if (shown.wish !== wKey) {
+    const el = $("wish"), was = shown.wish;
+    shown.wish = wKey;
+    if (!w) el.classList.add("off");
+    else {
+      const def = D.WISHES[w.kind];
+      $("wishIc").setAttribute("href", "#i-" + (w.done ? "star" : def.icon));
+      $("wishTx").textContent = w.done ? "Granted: a gold lesson tonight" : failed ? "A bee was lost today" : def.text.replace("{n}", w.n);
+      $("wishN").textContent = (w.done || failed || w.kind === "safe") ? "" : got + "/" + w.n;
+      el.querySelector(".bar span").style.width = (w.kind === "safe" ? 0 : 100 * got / w.n) + "%";
+      el.classList.toggle("done", w.done); el.classList.toggle("fail", failed); el.classList.remove("off");
+      void was;
+    }
+  }
   const pipKey = s.day + "|" + s.phase;
   if (shown.pips !== pipKey) {
     shown.pips = pipKey;
@@ -323,7 +402,7 @@ function hud() {
 function hints(dt) {
   const hand = $("hand"), hint = $("hint");
   let text = "", at = null;
-  layT += dt; goalHintT = Math.max(0, goalHintT - dt); enterT += dt;
+  layT += dt; goalHintT = Math.max(0, goalHintT - dt); streakHintT = Math.max(0, streakHintT - dt); enterT += dt;
   /* nothing points at anything until the front door has finished opening */
   if (mode === "play" && !paused && s && enterT > 0.9) {
     const g = Sim.goals(s), cost = Sim.eggCost(s);
@@ -336,7 +415,8 @@ function hints(dt) {
     } else if (s.phase === "day") {
       const h = s.hornets.find(function (q) { return (q.st === "in" || q.st === "hunt") && !q.called; });
       const firstFlower = !s.started && s.flowers[0];
-      if (h && (!store.tut.hornet || h.took > 0)) { at = h; text = "Tap the hornet!"; }
+      if (h && h.kind === "wasp" && (!store.tut.wasp || h.took > 0)) { at = h; text = "Tap the wasp! She is after the honey"; }
+      else if (h && h.kind !== "wasp" && (!store.tut.hornet || h.took > 0)) { at = h; text = "Tap the hornet!"; }
       else if (firstFlower && !store.tut.flower) { at = firstFlower; text = "Tap the flower"; }
       else if (firstFlower) { at = firstFlower; }
       else if (canLay && under && !store.tut.queen) { at = { x: 0, y: 0 }; text = "Tap the hive for a new bee"; }
@@ -344,6 +424,11 @@ function hints(dt) {
         const f = s.flowers.find(function (q) { return !q.on && q.st === "open"; });
         if (f) { at = f; text = "Tap flowers to send bees"; }
       } else if (goalHintT > 0) text = "Winter needs bees and honey";
+      else if (streakHintT > 0) text = "One kind of flower in a row: bigger loads";
+      else if (wishHintT > 0 && s.started && s.wish && !s.wish.done) {
+        text = "The hive has a wish. Grant it for gold";
+        wishHintT -= dt; if (wishHintT <= 0) { store.tut.wish = 1; save(); }
+      }
       else if (canLay && under && layT > 16 && s.year === 1 && s.day < 4) { at = { x: 0, y: 0 }; }
       else if (s.year === 1 && s.started) {
         /* two things a first-year player cannot see for themselves yet: bees
@@ -372,7 +457,7 @@ function hints(dt) {
 /* ---------- taps ---------- */
 function targets() {
   const out = [{ kind: "hive", x: 0, y: 0, r: Sim.hiveR(s) }];
-  for (const h of s.hornets) if (h.st !== "dead" && h.st !== "flee") out.push({ kind: "hornet", id: h.id, x: h.x, y: h.y, r: 0.06 });
+  for (const h of s.hornets) if (h.st !== "dead" && h.st !== "flee") out.push({ kind: "hornet", id: h.id, x: h.x, y: h.y, r: 0.06, wasp: h.kind === "wasp" });
   const fl = s.flowers.filter(function (f) { return f.st !== "wilt"; }).sort(function (a, b) { return Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x); });
   for (const f of fl) out.push({ kind: "flower", id: f.id, x: f.x, y: f.y, r: gfx.flowerRadius(f), f: f });
   return out;
@@ -419,7 +504,7 @@ canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 /* a keyboard is a finger too */
 function describe(t) {
   if (t.kind === "hive") return "The hive. " + plural(s.bees.length, "bee") + ", " + Math.floor(s.honey) + " honey. An egg costs " + Sim.eggCost(s) + ".";
-  if (t.kind === "hornet") return "A hornet.";
+  if (t.kind === "hornet") return t.wasp ? "A wasp, after the honey." : "A hornet.";
   const f = t.f;
   return D.SPECIES[f.sp].name + ", " + (f.on ? "being worked" : "not worked") + ", " + plural(f.n, "visit") + " left.";
 }
@@ -452,46 +537,82 @@ function openSheet(id) { paused = true; $(id).classList.remove("hide"); const b 
 function closeSheet(id) { $(id).classList.add("hide"); paused = false; last = 0; }
 
 function chip(ic, text, cls) { return '<span class="' + (cls || "") + '">' + icon(ic) + text + "</span>"; }
-let nightPick = null;
+let nightPick = null, nightEvent = null;
+function buildCards(offers) {
+  const box = $("nightCards"), go = $("nightGo");
+  box.innerHTML = ""; nightPick = null;
+  go.disabled = true; go.textContent = "Choose one";
+  box.setAttribute("role", "radiogroup");
+  /* the gold one first: on a small phone the fourth card is under the fold,
+     and the thing you earned should not be the thing you have to scroll for */
+  const order = offers.filter(function (k) { return D.CARDS[k].gold; }).concat(offers.filter(function (k) { return !D.CARDS[k].gold; }));
+  for (const id of order) {
+    const c = D.CARDS[id], lvl = Sim.lv(s, id), b = document.createElement("button");
+    b.className = "card" + (c.gold ? " gold" : ""); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
+    let pips = "";
+    if (c.max > 1) for (let i = 0; i < c.max; i++) pips += '<i class="' + (i <= lvl ? "on" : "") + '"></i>';
+    b.innerHTML = '<span class="art">' + icon(c.icon) + "</span><b>" + c.name + '</b><span class="fx">' + c.text + '</span><span class="lv">' + pips + '</span><span class="fact">' + c.fact + "</span>";
+    b.addEventListener("click", function () {
+      if (nightPick === id) { go.click(); return; }
+      nightPick = id; snd.boot(); snd.play("card"); buzz(8);
+      for (const o of box.children) o.setAttribute("aria-checked", o === b ? "true" : "false");
+      go.disabled = false; go.textContent = "Learn " + c.name.toLowerCase();
+    });
+    box.appendChild(b);
+  }
+}
+function syncAgain() {
+  const again = $("nightAgain"), e = nightEvent;
+  /* three others, for honey. Not on the very first night: one new thing at a time */
+  const can = e && s.offers && s.offers.length && !(s.year === 1 && s.day === 0);
+  again.classList.toggle("hide", !can);
+  if (!can) return;
+  const cost = Sim.rerollCost(s);
+  again.innerHTML = icon("honey") + "Three others · " + cost + " honey";
+  again.disabled = s.honey < cost;
+}
 function openNight(e) {
-  nightPick = null;
+  nightEvent = e;
   $("nightTitle").textContent = e.last ? "The last night of autumn" : "Night";
   let t = chip("honey", "+" + Math.round(e.today.honey));
   if (e.today.hatched) t += chip("bee", "+" + e.today.hatched);
   if (e.today.lost) t += chip("bee", "−" + e.today.lost, "bad");
+  if (e.today.robbed) t += chip("honey", "−" + Math.round(e.today.robbed) + " robbed", "bad");
   /* where the hive stands against winter, every night, in one chip */
-  const gl = Sim.goals(s), ready = s.honey >= gl.need && s.bees.length + s.brood.length >= gl.bees;
-  t += chip("snow", Math.floor(s.honey) + " of " + gl.need, ready ? "ice" : "ice");
+  const gl = Sim.goals(s);
+  t += chip("snow", Math.floor(s.honey) + " of " + gl.need, "ice");
   /* the one comparison worth making is with yourself */
   if (e.today.honey > (s.bestDay || 0) && s.bestDay) t += '<span class="star">Best day yet</span>';
   s.bestDay = Math.max(s.bestDay || 0, e.today.honey);
   $("nightTally").innerHTML = t;
-  const box = $("nightCards"), go = $("nightGo");
-  box.innerHTML = "";
+  const go = $("nightGo"), granted = !!(e.wish && e.wish.done) && e.offers.some(function (k) { return D.CARDS[k].gold; });
   if (!e.offers.length) {
+    $("nightCards").innerHTML = "";
     $("nightLead").textContent = "The hive knows all it can learn this year.";
     go.disabled = false; go.textContent = e.last ? "Into winter" : "Sleep";
   } else {
     const shortBy = Math.ceil(gl.need - s.honey);
-    $("nightLead").textContent = !e.last ? "The hive learns one thing. Choose."
+    const one = granted ? "The wish was granted, so one of these is gold. Choose one." : "The hive learns one thing. Choose.";
+    $("nightLead").textContent = !e.last ? one
       : shortBy > 0 ? "Winter comes in the morning, and the comb is " + shortBy + " honey short. Hold tight when the wind comes. One last thing to learn."
       : "Winter comes in the morning, and the hive is ready. One last thing to learn.";
-    go.disabled = true; go.textContent = "Choose one";
-    box.setAttribute("role", "radiogroup");
-    for (const id of e.offers) {
-      const c = D.CARDS[id], lvl = Sim.lv(s, id), b = document.createElement("button");
-      b.className = "card"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
-      let pips = "";
-      if (c.max > 1) for (let i = 0; i < c.max; i++) pips += '<i class="' + (i <= lvl ? "on" : "") + '"></i>';
-      b.innerHTML = '<span class="art">' + icon(c.icon) + "</span><b>" + c.name + '</b><span class="fx">' + c.text + '</span><span class="lv">' + pips + '</span><span class="fact">' + c.fact + "</span>";
-      b.addEventListener("click", function () {
-        if (nightPick === id) { go.click(); return; }
-        nightPick = id; snd.boot(); snd.play("card"); buzz(8);
-        for (const o of box.children) o.setAttribute("aria-checked", o === b ? "true" : "false");
-        go.disabled = false; go.textContent = "Learn " + c.name.toLowerCase();
-      });
-      box.appendChild(b);
-    }
+    buildCards(e.offers);
+  }
+  syncAgain();
+  /* what the morning brings, so the choice can answer it */
+  const nx = $("nightNext"), n = e.next;
+  nx.classList.toggle("hide", !n);
+  if (n) {
+    let f = '<span class="lbl">Tomorrow</span>';
+    const sn = C.SEASONS[n.day];
+    if (sn !== e.season) f += "<span>" + cap(sn) + " begins</span>";
+    if (n.raid >= 0) f += chip("hornet", "A raid of " + n.raidN, "warn");
+    if (n.hornets.length) f += chip("hornet", n.hornets.length === 1 ? "A hornet" : n.hornets.length + " hornets");
+    if (n.wasps.length) f += chip("hornet", n.wasps.length === 1 ? "A wasp" : n.wasps.length + " wasps");
+    if (n.clouds.length) f += chip("rain", "Rain");
+    if (n.flow >= 0) f += chip("drop", "The flow");
+    if (!n.hornets.length && !n.wasps.length && !n.clouds.length && n.flow < 0 && n.raid < 0) f += "<span>A quiet day</span>";
+    nx.innerHTML = f;
   }
   const nn = $("nightNotes");
   nn.classList.toggle("hide", !freshNotes.length);
@@ -500,6 +621,13 @@ function openNight(e) {
   openSheet("night");
 }
 $("nightNotes").addEventListener("click", function () { openMenu("notes"); });
+$("nightAgain").addEventListener("click", function () {
+  snd.boot();
+  if (!Sim.reroll(s)) return;
+  s.events.length = 0;
+  snd.play("reroll"); buzz(10); shown.honey = null;
+  buildCards(s.offers); syncAgain(); hud();
+});
 $("nightGo").addEventListener("click", function () {
   snd.boot(); snd.play("learn"); buzz([12, 30, 12]);
   closeSheet("night");
@@ -509,20 +637,42 @@ $("nightGo").addEventListener("click", function () {
 
 let keepSel = [];
 function openYearEnd(e) {
-  const col = e.label.share >= 0.5 && D.SPECIES[e.label.sp] ? D.SPECIES[e.label.sp].honey : "#f0b93a";
+  const named = e.label.share >= 0.4 && !!D.SPECIES[e.label.sp];
+  const col = named ? D.SPECIES[e.label.sp].honey : "#f0b93a";
+  /* three stars: one for spring, two more for what the hive could spare */
+  let st = "";
+  for (let i = 0; i < 3; i++) st += '<svg viewBox="0 0 24 24"' + (i < e.stars ? ' class="on" style="animation-delay:' + (0.25 + i * 0.28) + 's"' : "") + ">" + STAR + "</svg>";
+  $("yeStars").innerHTML = st;
+  for (let i = 0; i < e.stars; i++) setTimeout(function () { snd.play("star", i); buzz(12); }, 250 + i * 280);
+  $("yeNext").textContent = e.stars >= 3 ? "Three stars. Nothing more a year can give." : e.stars === 2 ? "A third star at " + plural(e.t3, "jar") + "." : "A second star at " + plural(e.t2, "jar") + ", a third at " + e.t3 + ".";
+  /* A year is banked once. Leaving on this sheet and coming back replays the
+     last day of autumn, and that must not pay its stars and jars twice. */
+  const bank = store.banked || {}, fresh = !(bank.run === s.rs0 && bank.year >= e.year);
+  store.banked = { run: s.rs0, year: Math.max(e.year, bank.run === s.rs0 ? bank.year : 0) };
+  /* what the stars have earned, across every hive */
+  const before = store.stars, after = before + (fresh ? e.stars : 0), news = [];
+  const r0 = rankOf(before), r1 = rankOf(after);
+  if (r1.name !== r0.name) news.push("You are a " + r1.name.toLowerCase() + " now.");
+  for (const k of queensOpen(after)) if (queensOpen(before).indexOf(k) < 0) news.push(D.QUEENS[k].name + " will lead your next hive, if you ask her.");
+  if (e.jars > store.best.yearJars && store.best.yearJars > 0) news.push("Most honey you have ever had to spare in one year.");
+  store.stars = after; store.best.yearJars = Math.max(store.best.yearJars, e.jars);
+  const nq = nextQueen(after);
+  if (!news.length && nq && nq.more <= 6) news.push(plural(nq.more, "more star") + " and " + nq.name + " comes.");
+  $("yeNews").classList.toggle("hide", !news.length);
+  $("yeNews").textContent = news.join(" ");
   let h = "";
-  for (let i = 0; i < Math.min(10, e.jars); i++) h += '<span class="jar' + (e.label.pure ? " pure" : "") + '" style="animation-delay:' + (0.3 + i * 0.09) + 's">' + jarSvg(col) + "</span>";
+  for (let i = 0; i < Math.min(10, e.jars); i++) h += '<span class="jar' + (e.label.pure ? " pure" : "") + '" style="animation-delay:' + (1.05 + i * 0.09) + 's">' + jarSvg(col) + "</span>";
   if (e.jars > 10) h += '<span class="more">+' + (e.jars - 10) + "</span>";
   $("yeJars").innerHTML = h;
   /* each jar lands with its own clink */
-  for (let i = 0; i < Math.min(10, e.jars); i++) setTimeout(function () { snd.play("jar"); buzz(8); }, 380 + i * 90);
+  for (let i = 0; i < Math.min(10, e.jars); i++) setTimeout(function () { snd.play("jar"); buzz(8); }, 1100 + i * 90);
   $("yeOver").textContent = "Spring · year " + (e.year + 1);
   $("yeTitle").textContent = e.thin ? "The hive came through, thin." : "The hive lived.";
   const kind = (e.label.pure ? "pure " : "") + e.label.name.toLowerCase();
   $("yeLine").textContent = (e.jars ? plural(e.jars, "jar") + " of " + kind + " to spare. " : "No honey to spare, but every bee you need. ") +
     plural(e.bees, "bee") + " came through, and held together through " + e.huddles + " of " + e.gusts + " winds.";
-  if (e.jars) {
-    store.cellar.push({ y: e.year, sp: e.label.share >= 0.5 ? e.label.sp : "", name: e.label.name, pure: e.label.pure, n: e.jars });
+  if (e.jars && fresh) {
+    store.cellar.push({ y: e.year, sp: named ? e.label.sp : "", name: e.label.name, pure: e.label.pure, n: e.jars });
     fileNote("jar"); if (e.label.pure) fileNote("pure");
   }
   store.best.years = Math.max(store.best.years, e.year);
@@ -538,11 +688,11 @@ function openYearEnd(e) {
     go.textContent = go.disabled ? "Choose " + (needN - keepSel.length) + " more" : "Year " + (e.year + 1);
   };
   if (owned.length > keep) {
-    $("yeKeepLead").textContent = "The bees who learned all this are gone. The hive remembers " + (keep === 2 ? "two" : "three") + " things. Choose them.";
+    $("yeKeepLead").textContent = "The bees who learned all this are gone. The hive remembers " + (["", "one", "two", "three", "four"][keep] || keep) + " things. Choose them.";
     for (const id of owned) {
       const c = D.CARDS[id], b = document.createElement("button");
       b.className = "keep"; b.setAttribute("aria-pressed", "false");
-      b.innerHTML = icon(c.icon) + c.name + (s.cards[id] > 1 ? " ×" + s.cards[id] : "");
+      b.innerHTML = icon(c.gold ? "star" : c.icon) + c.name + (s.cards[id] > 1 ? " ×" + s.cards[id] : "");
       b.addEventListener("click", function () {
         const at = keepSel.indexOf(id);
         if (at >= 0) keepSel.splice(at, 1); else if (keepSel.length < keep) keepSel.push(id); else return;
@@ -575,7 +725,7 @@ function openLost(e) {
   $("lostTip").textContent = s.bees.length < g.bees
     ? "Tap the hive more in spring. A bee raised early pays for herself many times by autumn."
     : "Summer is when the flowers are richest. Keep every bee busy then, and stop raising bees by autumn.";
-  $("lostStats").textContent = e.year > 1 ? "It lived through " + plural(e.year - 1, "winter") + " and filled " + plural(s.stats.jars, "jar") + "." : "A first winter is the hardest one.";
+  $("lostStats").textContent = e.year > 1 ? "It lived through " + plural(e.year - 1, "winter") + ", filled " + plural(s.stats.jars, "jar") + " and earned " + plural(s.stats.stars, "star") + ". The stars are yours to keep." + (nextQueen(store.stars) ? " " + plural(nextQueen(store.stars).more, "more") + " and " + nextQueen(store.stars).name + " comes." : "") : "A first winter is the hardest one.";
   const can = !!store.rewind && store.rewindYear === s.year && store.rewindUsed !== s.year + ":" + s.rs0;
   $("lostRewind").classList.toggle("hide", !can);
   $("lostNew").classList.toggle("primary", !can);
@@ -627,7 +777,7 @@ function openMenu(tab) {
 function closeMenu() {
   closeSheet("menu");
   /* the menu can be opened over night's sheet; the world stays stopped under that */
-  for (const id of ["night", "yearEnd", "yearStart", "lost"]) if (!$(id).classList.contains("hide")) paused = true;
+  for (const id of ["night", "yearEnd", "yearStart", "lost", "queens"]) if (!$(id).classList.contains("hide")) paused = true;
 }
 $("btnMenu").addEventListener("click", function () { snd.boot(); openMenu("how"); });
 $("menuClose").addEventListener("click", closeMenu);
@@ -637,6 +787,10 @@ $("goal").addEventListener("click", function () {
   if (!s) return;
   const g = Sim.goals(s);
   banner("Before winter", g.bees + " bees and " + g.need + " honey" + (g.short ? " (less with a full cluster)" : ""), 3);
+});
+$("wish").addEventListener("click", function () {
+  if (!s || !s.wish) return;
+  banner(s.wish.done ? "Wish granted" : "Today's wish", s.wish.done ? "A gold lesson is on offer tonight." : "Grant it and a gold lesson is on offer tonight.", 3);
 });
 $("clock").addEventListener("click", function () {
   if (!s) return;
@@ -668,12 +822,40 @@ function enter() {
   snd.setSeason(Sim.season(s));
   canvas.focus({ preventScroll: true });
 }
-function startNew() {
-  s = Sim.create({ gentle: store.set.gentle, aspect: play.w / play.h });
+function beginNew(queen) {
+  s = Sim.create({ gentle: store.set.gentle, queen: queen, aspect: play.w / play.h });
   s.rs0 = s.rs;
-  store.rewind = null; store.rewindUsed = null;
+  store.rewind = null; store.rewindUsed = null; store.queen = s.queen; save();
   enter();
+  if (s.queen !== "meadow") banner(D.QUEENS[s.queen].name, D.QUEENS[s.queen].line, 3.2);
 }
+/* a keeper with stars has more than one queen to ask. A new keeper is not
+   asked anything: the first hive starts on the first tap. */
+let queenPick = "meadow";
+function startNew() {
+  const open = queensOpen(store.stars);
+  if (open.length < 2) { beginNew("meadow"); return; }
+  queenPick = open.indexOf(store.queen) >= 0 ? store.queen : "meadow";
+  const box = $("queenCards");
+  box.innerHTML = ""; box.setAttribute("role", "radiogroup");
+  let nextLocked = true;
+  for (const k of Object.keys(D.QUEENS)) {
+    const q = D.QUEENS[k], isOpen = open.indexOf(k) >= 0;
+    /* the next queen to come is shown, so there is something to keep hives for */
+    if (!isOpen && !nextLocked) continue;
+    const b = document.createElement("button");
+    b.className = "qcard" + (isOpen ? "" : " locked"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(k === queenPick));
+    b.innerHTML = '<span class="art">' + icon(isOpen ? "crown" : "star") + "</span><b>" + q.name + '</b><span class="ln">' + (isOpen ? q.line : "Comes at " + q.stars + " stars. You have " + store.stars + ".") + "</span>";
+    if (isOpen) b.addEventListener("click", function () {
+      queenPick = k; snd.boot(); snd.play("card"); buzz(8);
+      for (const o of box.children) o.setAttribute("aria-checked", o === b ? "true" : "false");
+    });
+    else { b.disabled = true; nextLocked = false; }
+    box.appendChild(b);
+  }
+  openSheet("queens");
+}
+$("queenGo").addEventListener("click", function () { snd.boot(); closeSheet("queens"); beginNew(queenPick); });
 function resume() {
   const back = store.run ? Sim.deserialize(store.run) : null;
   if (!back) { startNew(); return; }
@@ -681,14 +863,16 @@ function resume() {
   /* a day that was saved at dawn starts again at dawn, and waits for you */
   s.started = false; s.clock = 0; s.flowers = [];
   enter();
-  banner(Sim.season(s).charAt(0).toUpperCase() + Sim.season(s).slice(1), "Year " + s.year + " · day " + (s.day + 1) + " of " + C.SEASONS.length);
+  banner(cap(Sim.season(s)), "Year " + s.year + " · day " + (s.day + 1) + " of " + C.SEASONS.length);
 }
 function syncTitle() {
   const has = !!(store.run && Sim.deserialize(store.run));
   $("goPlay").textContent = has ? "Continue" : "Play";
   $("goNew").classList.toggle("hide", !has);
   $("goNew").textContent = "New hive";
-  const b = store.best;
+  const b = store.best, r = rankOf(store.stars);
+  const nq = nextQueen(store.stars);
+  $("titleRank").innerHTML = store.stars ? "<b>" + r.name + "</b> · " + plural(store.stars, "star") + (nq ? " · " + nq.name + " at " + nq.stars : r.next ? " · " + r.nextName + " at " + r.next : "") : "";
   $("titleBest").textContent = b.years ? "Your best hive saw " + plural(b.years, "spring") + " and filled " + plural(b.jars, "jar") + "." : "";
   syncSets();
 }
@@ -738,7 +922,8 @@ function frame(ts) {
   gfx.draw(cur, dt, {
     season: winter ? "winter" : cur.phase === "thaw" ? "spring" : C.SEASONS[cur.day],
     dayU: cur.phase === "day" ? (cur.started ? cur.clock / Sim.dayLen(cur) : 0.2) : cur.phase === "dusk" ? 1 : 0.5,
-    night: nightAmt, winter: winterAmt,
+    night: nightAmt, winter: winterAmt, flow: cur.flowT > 0 ? 1 : 0,
+    streak: (mode === "play" && (cur.phase === "day" || cur.phase === "dusk") && Sim.streakBonus(cur) > 0) ? { sp: cur.streak.sp, bonus: Sim.streakBonus(cur), cap: Sim.streakCap(cur) } : null,
     goalFrac: mode === "title" ? -1 : winter && cur.w ? 1 - cur.w.left / Math.max(1, cur.w.need) : cur.honey / Math.max(1, g.need)
   });
   if (mode === "play") { hud(); }
