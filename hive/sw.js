@@ -6,7 +6,7 @@
 
    The update is taken quietly on the next visit rather than forced — swapping
    the code out from under somebody mid-summer would lose the day. */
-var VERSION = "hive-v2";
+var VERSION = "hive-v3";
 
 /* Cache Storage belongs to the whole origin, not to this room: every room
    on kmay89.com keeps its offline copy in the same place. So only this

@@ -68,6 +68,8 @@ const WORDS = `(() => {
   while ((t = w.nextNode())) {
     const s = t.nodeValue.trim(); if (!s) continue;
     const p = t.parentElement; if (!p || !p.getClientRects().length) continue;
+    /* the name on the door is drawn a letter at a time; it is counted once, below */
+    if (p.classList.contains("ltr")) continue;
     const r = p.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || r.width < 2) continue;
     let a = p, ok = true;
@@ -76,6 +78,11 @@ const WORDS = `(() => {
     if (!ok) continue;
     const words = s.split(/\\s+/).filter((x) => /[a-z]/i.test(x));
     n += words.length; if (words.length) seen.push(s);
+  }
+  for (const h of document.querySelectorAll("h1[aria-label]")) {
+    let a = h, ok = h.getClientRects().length > 0;
+    while (a && ok) { const cs = getComputedStyle(a); if (cs.display === "none" || +cs.opacity < 0.1 || a.classList.contains("gone")) ok = false; a = a.parentElement; }
+    if (ok) { n += h.getAttribute("aria-label").split(/\s+/).length; seen.push(h.getAttribute("aria-label")); }
   }
   return { n: n, seen: seen };
 })()`;

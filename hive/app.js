@@ -41,6 +41,7 @@ const gfx = self.HiveGfx.create(canvas);
 const snd = self.HiveSound.create();
 snd.setOn(store.set.sound); snd.setMusic(store.set.music);
 gfx.G.calm = store.set.calm;
+document.body.classList.toggle("calm", !!store.set.calm);     /* the page's own small movements stop with the meadow's */
 
 let s = null, demo = null;
 let mode = "title", paused = false, hidden = false;
@@ -50,7 +51,7 @@ let nightAmt = 0, winterAmt = 0, last = 0, mixT = 0, snap = true;
    looking at winter without waiting for it; nothing in the game sets it. */
 const SPEED = Math.max(0.25, Math.min(12, +(new URLSearchParams(location.search).get("speed")) || 1));
 let flowerTaps = 0, layT = 0, enterT = 0, idleT = 0, thinT = 0, goalHintT = 0, streakHintT = 0, wishHintT = 0, pendingSheet = null, focusIx = -1;
-let lostAt = 0;
+let lostAt = 0, slowT = 0, honeyShown = 0;
 const shown = {};
 
 /* ---------- small helpers ---------- */
@@ -158,7 +159,10 @@ function cellOfHoney(st) {
 }
 function onEvent(st, e, quiet) {
   const x = e.x === undefined ? 0 : gfx.sx(e.x), y = e.y === undefined ? 0 : gfx.sy(e.y);
-  const play1 = function (name, arg) { if (!quiet) snd.play(name, arg); };
+  /* a sound comes from where the thing that made it is, left to right */
+  const pan = e.x === undefined ? 0 : Math.max(-1, Math.min(1, (x / Math.max(1, W)) * 2 - 1)) * 0.8;
+  const play1 = function (name, arg) { if (!quiet) snd.play(name, arg, pan); };
+  const hx = gfx.sx(0), hy = gfx.sy(0), hr = gfx.G.hiveR * gfx.G.cam.scale;
   switch (e.type) {
     case "bloom":
       gfx.ring(x, y, "#ffffff", 4, 26, 0.5, 2.5); play1("bloom");
@@ -174,6 +178,7 @@ function onEvent(st, e, quiet) {
       break;
     case "recruit":
       gfx.ring(x, y, "#fff3b8", 6, 30, 0.6, 2); gfx.ring(x, y, "#fff3b8", 6, 46, 0.9, 1.5);
+      gfx.waggle(e.x, e.y);
       play1("recruit"); if (!quiet) fileNote("recruit");
       break;
     case "deliver": {
@@ -199,8 +204,8 @@ function onEvent(st, e, quiet) {
     }
     case "ring":
       gfx.ring(gfx.sx(0), gfx.sy(0), "#ffe07a", gfx.G.hiveR * gfx.G.cam.scale * 0.4, gfx.G.hiveR * gfx.G.cam.scale * 1.7, 0.9, 6);
-      play1("ring");
-      if (!quiet) { gfx.float(gfx.sx(0), gfx.sy(0) - gfx.G.hiveR * gfx.G.cam.scale - 10, "A new ring of comb!", "#fff3b8", 18); fileNote("ring"); buzz([14, 40, 14]); }
+      play1("ring"); gfx.ringWave(e.ring);
+      if (!quiet) { gfx.punch(0.035); gfx.rays(hx, hy, "#ffe07a", hr * 2.6, 1); gfx.float(hx, hy - hr - 10, "A new ring of comb!", "#fff3b8", 18); fileNote("ring"); buzz([14, 40, 14]); }
       break;
     case "lay": {
       const p = Sim.cellXY(e.slot);
@@ -215,8 +220,8 @@ function onEvent(st, e, quiet) {
       gfx.burst(hx, hy, "#ffe07a", 14, 150, { life: 0.7, kind: "star", r: 3 });
       gfx.ring(hx, hy, "#ffffff", 4, 34, 0.5, 3);
       for (let i = 0; i < e.n; i++) { const b = st.bees[st.bees.length - 1 - i]; if (b) gfx.born(b.id); }
-      play1("hatch");
-      if (!quiet) { gfx.float(hx, hy - 16, e.n > 1 ? "Twins!" : "A new bee!", "#fff6d8", 17); buzz([10, 30, 20]); fileNote("hatch"); bump("mBees"); say("A bee hatched. " + plural(st.bees.length, "bee") + "."); }
+      play1("hatch"); gfx.rays(hx, hy, "#fff3b8", 46, 0.6);
+      if (!quiet) { gfx.punch(0.012); gfx.float(hx, hy - 16, e.n > 1 ? "Twins!" : "A new bee!", "#fff6d8", 17); buzz([10, 30, 20]); fileNote("hatch"); bump("mBees"); say("A bee hatched. " + plural(st.bees.length, "bee") + "."); }
       break;
     }
     case "noHoney":
@@ -237,15 +242,18 @@ function onEvent(st, e, quiet) {
     case "wish":
       if (quiet) break;
       snd.play("wish"); buzz([14, 40, 14, 40, 30]); wishHintT = 0;
+      /* gold comes down from where the wish was written */
+      for (let i = 0; i < 5; i++) gfx.petals(W * (0.2 + 0.15 * i), play.y - 20, ["#ffe07a", "#fff3b8", "#ffc23a", "#ffffff"], 5);
+      gfx.rays(hx, hy, "#ffe07a", hr * 2.6, 0.9); gfx.punch(0.02);
       say("The day's wish is granted. A gold lesson tonight.");
       break;
     case "flow":
       if (quiet || !e.on) break;
-      snd.play("flow"); banner("The flow is on", "Every load is bigger while it lasts.", 2.6); fileNote("flow"); buzz([10, 30, 10, 30, 10]);
+      snd.play("flow"); banner("The flow is on", "Every load is bigger while it lasts.", 2.6); fileNote("flow"); buzz([10, 30, 10, 30, 10]); gfx.flash("#ffd45e", 0.22); gfx.punch(0.02);
       break;
     case "raid":
       if (quiet) break;
-      snd.play("raid"); banner("A raid", "She came back with her sisters.", 2.8); buzz([60, 50, 60]);
+      snd.play("raid"); banner("A raid", "She came back with her sisters.", 2.8); buzz([60, 50, 60]); gfx.flash("#ff3a20", 0.16); gfx.G.shake = 0.7;
       break;
     case "rob":
       gfx.burst(x, y, "#ffd45e", 6, 90, { life: 0.5, r: 2.6, g: 160 }); play1("rob");
@@ -270,7 +278,7 @@ function onEvent(st, e, quiet) {
       break;
     case "hornetIn": if (!quiet) fileNote(e.kind === "wasp" ? "wasp" : "hornetIn"); break;
     case "snatch":
-      gfx.burst(x, y, "#ff7a5c", 10, 130, { life: 0.5 }); gfx.G.shake = 1; play1("snatch");
+      gfx.burst(x, y, "#ff7a5c", 10, 130, { life: 0.5 }); gfx.G.shake = 1; play1("snatch"); if (!quiet) gfx.flash("#ff3a20", 0.14);
       if (!quiet) { gfx.float(x, y - 20, "She took a bee", "#ffb3a0", 15); buzz(60); bump("mBees"); }
       break;
     case "ballCall":
@@ -283,7 +291,9 @@ function onEvent(st, e, quiet) {
       break;
     case "hornetDown":
       gfx.burst(x, y, "#ffb04a", 26, 220, { life: 0.9, kind: "star", r: 3.4 }); gfx.ring(x, y, "#ffffff", 8, 70, 0.6, 5);
-      gfx.G.shake = 0.6; play1("hornetDown");
+      gfx.G.shake = 0.6; play1("hornetDown"); gfx.rays(x, y, "#ffb04a", 110, 0.8);
+      /* the world holds its breath for a moment: it is the one fight in the game */
+      if (!quiet) { gfx.punch(0.045); gfx.flash("#ffd27a", 0.16); slowT = 0.14; }
       if (!quiet) { gfx.float(x, y - 22, e.kind === "wasp" ? "Seen off!" : "Too hot for her!", "#fff3b8", 18); buzz([20, 40, 30]); fileNote("hornetDown"); }
       break;
     case "lost": break;
@@ -294,10 +304,10 @@ function onEvent(st, e, quiet) {
       break;
     case "idle": if (!quiet) fileNote("idle"); break;
     case "goalBees":
-      if (!quiet) { snd.play("goal"); banner("Enough bees", "The cluster will hold its heat."); flash(); }
+      if (!quiet) { snd.play("goal"); banner("Enough bees", "The cluster will hold its heat."); flash(); gfx.rays(hx, hy, "#b6f08a", hr * 3, 1.1); gfx.punch(0.03); }
       break;
     case "goalHoney":
-      if (!quiet) { snd.play("goal"); banner("Enough honey", "Anything more is yours to keep."); flash(); buzz([20, 50, 20, 50, 40]); }
+      if (!quiet) { snd.play("goal"); banner("Enough honey", "Anything more is yours to keep."); flash(); buzz([20, 50, 20, 50, 40]); gfx.rays(hx, hy, "#ffe07a", hr * 3.4, 1.2); gfx.punch(0.04); gfx.flash("#ffe07a", 0.18); gfx.petals(hx, hy - hr, ["#ffe07a", "#fff3b8", "#ffc23a"], 22); }
       break;
     case "dusk":
       play1("dusk"); if (!quiet) { fileNote("dusk"); say("Dusk. The bees are coming home."); }
@@ -313,16 +323,16 @@ function onEvent(st, e, quiet) {
       if (e.wish && !store.tut.wish) wishHintT = 9;
       say(e.season + ", day " + (e.day + 1) + ".");
       break;
-    case "learned": if (!quiet && e.gold) snd.play("gold"); break;
+    case "learned": if (!quiet && e.gold) { snd.play("gold"); gfx.rays(hx, hy, "#ffe07a", hr * 2.4, 0.9); } break;
     case "winter":
       if (quiet) break;
       snd.setSeason("winter"); banner("Winter", "Hold together."); fileNote("winter");
       say("Winter. The cluster needs " + e.need + " honey and has " + Math.floor(e.honey) + ".");
       break;
     case "gustComing": break;
-    case "gust": gfx.G.gust = 1; play1("gust"); if (!quiet) buzz(30); break;
+    case "gust": gfx.G.gust = 1; play1("gust"); if (!quiet) { buzz(30); gfx.G.shake = 0.35; } break;
     case "huddleHit":
-      gfx.G.warm = 1; gfx.G.squeeze = 1; snd.play("huddle");
+      gfx.G.warm = 1; gfx.G.squeeze = 1; snd.play("huddle"); gfx.punch(0.03); gfx.rays(hx, hy, "#ffd27a", hr * 2.4, 0.8);
       gfx.ring(gfx.sx(0), gfx.sy(0), "#ffd27a", gfx.G.hiveR * gfx.G.cam.scale * 1.3, gfx.G.hiveR * gfx.G.cam.scale * 0.5, 0.5, 6);
       gfx.float(gfx.sx(0), gfx.sy(0) - gfx.G.hiveR * gfx.G.cam.scale - 14, "Warm! Saved " + Math.round(e.save) + " honey", "#fff3b8", 18);
       buzz([18, 30, 18]); fileNote("huddle"); store.tut.gust = 1;
@@ -340,6 +350,8 @@ function onEvent(st, e, quiet) {
       break;
     case "yearEnd":
       snd.setSeason("spring"); snd.play("spring"); banner("Spring", "The hive lived.", 2.6); fileNote("thaw");
+      gfx.flash("#ffffff", 0.3); gfx.rays(hx, hy, "#fff3b8", hr * 3.4, 1.4);
+      for (let i = 0; i < 6; i++) gfx.petals(W * (0.1 + 0.16 * i), -10, ["#ffd6e6", "#ffffff", "#ffc4dd", "#fff3b8"], 6);
       pendingSheet = { t: 3, open: function () { openYearEnd(e); } };
       break;
     case "newYear": break;
@@ -359,7 +371,9 @@ function hud() {
   const g = Sim.goals(s), bees = s.bees.length, honey = Math.floor(s.honey);
   const mB = $("mBees"), mH = $("mHoney");
   setText(mB.querySelector("b"), "bees", String(bees)); setText(mB.querySelector("i"), "beesOf", "/" + g.bees);
-  setText(mH.querySelector("b"), "honey", String(honey)); setText(mH.querySelector("i"), "honeyOf", "/" + (s.phase === "winter" && s.w ? Math.ceil(s.w.left) : g.need));
+  honeyShown += (honey - honeyShown) * 0.22;
+  if (Math.abs(honey - honeyShown) < 0.6) honeyShown = honey;
+  setText(mH.querySelector("b"), "honey", String(Math.round(honeyShown))); setText(mH.querySelector("i"), "honeyOf", "/" + (s.phase === "winter" && s.w ? Math.ceil(s.w.left) : g.need));
   const fb = Math.min(1, bees / g.bees), fh = Math.min(1, s.honey / Math.max(1, g.need));
   if (shown.fb !== fb) { shown.fb = fb; mB.querySelector(".bar span").style.width = (fb * 100) + "%"; mB.classList.toggle("done", fb >= 1); }
   if (shown.fh !== fh) { shown.fh = fh; mH.querySelector(".bar span").style.width = (fh * 100) + "%"; mH.classList.toggle("done", fh >= 1); }
@@ -501,6 +515,16 @@ function tapAt(px, py) {
 canvas.addEventListener("pointerdown", function (e) { e.preventDefault(); canvas.focus({ preventScroll: true }); tapAt(e.clientX, e.clientY); });
 canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
+document.addEventListener("pointerdown", function (e) {
+  const b = e.target.closest && e.target.closest("button");
+  if (!b || b.disabled) return;
+  snd.boot(); snd.play("press"); buzz(6);
+  /* a ring of light from where it was pressed */
+  const r = b.getBoundingClientRect();
+  b.style.setProperty("--px", (e.clientX - r.left) + "px"); b.style.setProperty("--py", (e.clientY - r.top) + "px");
+  b.classList.remove("rip"); void b.offsetWidth; b.classList.add("rip");
+});
+
 /* a keyboard is a finger too */
 function describe(t) {
   if (t.kind === "hive") return "The hive. " + plural(s.bees.length, "bee") + ", " + Math.floor(s.honey) + " honey. An egg costs " + Sim.eggCost(s) + ".";
@@ -533,7 +557,7 @@ function keepFocus() {
 }
 
 /* ---------- sheets ---------- */
-function openSheet(id) { paused = true; $(id).classList.remove("hide"); const b = $(id).querySelector(".big.primary, .card"); if (b) setTimeout(function () { b.focus({ preventScroll: true }); }, 60); }
+function openSheet(id) { paused = true; snd.play("sheet"); $(id).classList.remove("hide"); const b = $(id).querySelector(".big.primary, .card"); if (b) setTimeout(function () { b.focus({ preventScroll: true }); }, 60); }
 function closeSheet(id) { $(id).classList.add("hide"); paused = false; last = 0; }
 
 function chip(ic, text, cls) { return '<span class="' + (cls || "") + '">' + icon(ic) + text + "</span>"; }
@@ -802,7 +826,7 @@ function toggle(id, key, after) {
 toggle("sSound", "sound", function (v) { snd.boot(); snd.setOn(v); });
 toggle("sMusic", "music", function (v) { snd.setMusic(v); });
 toggle("sHaptic", "haptic", function (v) { if (v) buzz(20); });
-toggle("sCalm", "calm", function (v) { gfx.G.calm = v; });
+toggle("sCalm", "calm", function (v) { gfx.G.calm = v; document.body.classList.toggle("calm", !!v); });
 toggle("sGentle", "gentle");
 toggle("tGentle", "gentle");
 $("sNew").addEventListener("click", function () {
@@ -818,7 +842,7 @@ function enter() {
   $("title").classList.add("gone"); $("hud").classList.remove("hide");
   for (const k in shown) delete shown[k];
   fit(); snap = false;
-  nightAmt = 0; winterAmt = 0; flowerTaps = store.tut.flower ? 9 : 0; layT = 0; enterT = 0; focusIx = -1;
+  nightAmt = 0; winterAmt = 0; flowerTaps = store.tut.flower ? 9 : 0; layT = 0; enterT = 0; focusIx = -1; honeyShown = s.honey;
   snd.setSeason(Sim.season(s));
   canvas.focus({ preventScroll: true });
 }
@@ -907,7 +931,8 @@ function frame(ts) {
   const st = mode === "title" ? demo : s;
   if (mode === "title") runDemo(dt);
   else if (!paused) {
-    Sim.step(s, dt * SPEED);
+    slowT = Math.max(0, slowT - dt);
+    Sim.step(s, dt * SPEED * (slowT > 0 ? 0.18 : 1));
     if (s.events.length) { const ev = s.events; s.events = []; for (const e of ev) onEvent(s, e, false); }
     if (pendingSheet) { pendingSheet.t -= dt; if (pendingSheet.t <= 0) { const p = pendingSheet; pendingSheet = null; p.open(); } }
   }
@@ -934,7 +959,9 @@ function frame(ts) {
     mixT = 0.25;
     let flying = 0;
     for (const b of cur.bees) if (b.st !== "home") flying++;
-    snd.mix({ flying: mode === "title" ? flying * 0.4 : flying, night: nightAmt, rain: cur.clouds.length ? 1 : 0, winter: winterAmt, gust: gfx.G.gust });
+    let threat = 0;
+    if (mode === "play") for (const h of cur.hornets) if (h.st !== "dead" && h.st !== "flee") threat += h.kind === "wasp" ? 0.4 : h.st === "warn" ? 0.5 : 1;
+    snd.mix({ flying: mode === "title" ? flying * 0.4 : flying, night: nightAmt, rain: cur.clouds.length ? 1 : 0, winter: winterAmt, gust: gfx.G.gust, hornet: threat, flow: cur.flowT > 0 ? 1 : 0 });
   }
   void st;
 }
@@ -946,6 +973,16 @@ document.addEventListener("visibilitychange", function () {
 addEventListener("resize", fit);
 addEventListener("orientationchange", function () { setTimeout(fit, 250); });
 
+(function () {
+  const h = document.querySelector("#title h1"), text = h.textContent;
+  h.setAttribute("aria-label", text); h.textContent = "";
+  let i = 0;
+  for (const word of text.split(" ")) {
+    const w = document.createElement("span"); w.className = "word"; w.setAttribute("aria-hidden", "true");
+    for (const ch of word) { const l = document.createElement("span"); l.className = "ltr"; l.style.setProperty("--i", i++); l.textContent = ch; w.appendChild(l); }
+    h.appendChild(w); h.appendChild(document.createTextNode(" "));
+  }
+})();
 fit(); makeDemo(); syncTitle();
 requestAnimationFrame(frame);
 
