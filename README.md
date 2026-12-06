@@ -166,6 +166,9 @@ with a printed hinge and a snap latch, shown unpacking itself in 3D.
   through a few hundred years and holds the game to a contract: doing
   nothing loses, both lazy extremes lose, a newcomer who follows the
   screen sees spring, and a careful keeper brings home more honey.
+  Nothing in it is an image or an audio file: the meadow, the bees and
+  the music that writes itself in the key of the season are all made by
+  the code as it runs.
   Reached from the Game Boy on the desk and from the games room. Notes
   in `hive/README.md`.
 - `sunlight/` — *Borrowed Sunlight: The Back of the World*, an
