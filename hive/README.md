@@ -89,9 +89,57 @@ on the comb, the honey drains a cell at a time, and the wind comes four
 times. Honey left in spring is jarred and goes to the cellar, which is the
 score, and it is labelled by the flower most of it came from.
 
+## What there is to get good at
+
+The four taps are the whole game for a first year. Everything below is there
+for the second, and none of it is shown to anybody on their first day.
+
+**Keep to one flower.** Loads of the same kind of flower, one after another,
+grow: four per cent a load from the third, up to forty. One load of anything
+else starts the count again. It is flower constancy, which is real, and it is
+the one thing in the game that pays for *not* tapping a flower. When bees are
+scarce it is nearly free honey. When there are more bees than one kind of
+flower has room for, it costs idle bees, and the right answer changes.
+
+**Grant the day's wish.** From the second morning the hive wants one thing:
+so much honey, so many new bees, a streak, flowers drunk dry, loads from far
+off, or a day with hornets in it and no bee lost. Grant it and that night a
+fourth lesson is on offer, a gold one. Gold lessons do not make a number
+bigger; each changes how the hive is played (flowers that refill, idle bees
+that still bring something, a streak that climbs twice as high). Nothing is
+taken away for missing a wish.
+
+**Night tells you the morning.** Tomorrow's hornets, rain and flow are
+decided at dusk and shown under the lessons, so the choice can answer them.
+And for honey, which winter also wants, the three on offer can be swapped
+for three others.
+
+**Do not let her get home.** From the second year a hornet who leaves with a
+bee comes back next day with her sisters, which is what a giant hornet scout
+does. In autumn wasps come for the honey itself, a mouthful at a time.
+
+**The flow.** Once every summer day the meadow pours for twelve seconds:
+flowers open everywhere and every load is half as big again. There are more
+of them than anybody can tap, so that is twelve seconds of choosing.
+
+**Three stars a year.** One for seeing spring, two more for the honey the
+hive could spare against what that winter asked. Stars are kept across
+every hive, and they are what new queens come for: six of them, each
+bending the same rules one way at a price (fast bees and dear eggs; a light
+winter and slow brood). The front door says how far off the next one is.
+
+**And it does not end.** After the fourth year the meadow thins a little
+every year and winter goes on asking for more. A careful keeper is still
+keeping a hive in the sixth year, and about half of them have lost one by
+the twelfth.
+How far, and with how many jars, is the score.
+
 ## What is deliberately not here
 
-No timers you wait out, no streaks, nothing daily, no currency, no shop.
+No timers you wait out, nothing daily, no streak of days to lose, no
+currency, no shop, nothing that punishes stopping. The pull to play another
+year is meant to come from there being something left to get better at, and
+from nowhere else.
 No text you must read: the first minute is a hand pointing at a flower, and
 words arrive four at a time, once each. Field notes pass by as a title and
 are read at night or by whoever taps one. The **gentle game** (one mild
@@ -115,12 +163,14 @@ sw.js, manifest.webmanifest, icons/
 
 **The rules have no screen in them.** `sim.js` is a function from a state
 and a slice of time to a state and a list of things that happened. It runs
-the same in node, which is how `tools/hive-check.js` can sit six kinds of
+the same in node, which is how `tools/hive-check.js` can sit seven kinds of
 player down at it (one who does nothing, one who never raises a bee, one
-who raises nothing else, a toddler, a newcomer, a careful keeper) and play
-each through a few dozen hives before anybody sees a pixel. The contract
-is about the spread: neglect and both lazy extremes lose, the first winter
-forgives and the second does not, and care brings home more honey. The
+who raises nothing else, a toddler, a newcomer, a careful keeper, and a
+keeper who also plays streaks) and play each through a few dozen hives
+before anybody sees a pixel. The contract is about the spread: neglect and
+both lazy extremes lose, the first winter forgives and the second does not,
+care brings home more honey, a streak is worth learning, wishes are granted
+more often by care and never all of them, and nobody keeps a hive for ever. The
 first Hive Mind shipped with a strategy of "set one dial and walk away"
 that outlived playing it attentively, and nobody could see that by playing.
 This one is measured so it cannot happen quietly.

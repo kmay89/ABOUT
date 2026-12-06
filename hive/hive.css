@@ -92,6 +92,32 @@ a{color:var(--gold)}
 #goal.flash{border-color:var(--gold); box-shadow:0 0 0 3px rgba(255,201,74,.45), 0 3px 14px rgba(20,10,0,.28)}
 @keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.34)}100%{transform:scale(1)}}
 
+/* ---------- what the hive wants today ----------
+   One line under the strip: the wish, how far along it is, and a thin bar.
+   It is the only thing on screen that is a task, so it is the only thing
+   that turns gold.                                                         */
+#wish{
+  position:fixed; z-index:5; left:50%; top:calc(66px + var(--safe-top)); transform:translateX(-50%);
+  display:flex; align-items:center; gap:7px; max-width:calc(100vw - 16px); white-space:nowrap;
+  min-height:30px; padding:4px 13px 7px; border-radius:15px; overflow:hidden;
+  background:var(--glass); border:1px solid var(--line); color:var(--ink); font-size:.86rem; font-weight:700;
+  -webkit-backdrop-filter:blur(9px) saturate(1.3); backdrop-filter:blur(9px) saturate(1.3);
+  box-shadow:0 3px 12px rgba(20,10,0,.25);
+  transition:opacity .35s, transform .4s cubic-bezier(.2,1.4,.3,1), background .4s, color .4s, border-color .4s;
+}
+#wish.off{opacity:0; transform:translateX(-50%) translateY(-10px) scale(.94); pointer-events:none}
+#wish .ic{width:16px; height:16px; color:var(--gold)}
+#wish b{font-variant-numeric:tabular-nums; color:var(--soft); font-weight:800}
+#wish .bar{position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(255,230,170,.16)}
+#wish .bar span{display:block; height:100%; width:0; background:linear-gradient(90deg,var(--gold-deep),var(--gold)); transition:width .35s cubic-bezier(.2,.9,.3,1)}
+#wish.done{background:linear-gradient(180deg,#ffe07a,#ffc23a); color:var(--gold-ink); border-color:rgba(120,60,0,.4); animation:granted .7s cubic-bezier(.2,1.6,.3,1)}
+#wish.done .ic, #wish.done b{color:var(--gold-ink)}
+#wish.done .bar{display:none}
+#wish.fail{color:var(--dim)}
+#wish.fail .ic{color:var(--bad)}
+#wish.fail .bar{display:none}
+@keyframes granted{0%{transform:translateX(-50%) scale(1)}35%{transform:translateX(-50%) scale(1.16)}100%{transform:translateX(-50%) scale(1)}}
+
 /* ---------- words that pass through ---------- */
 #banner{
   position:fixed; z-index:4; left:0; right:0; top:24%; text-align:center; pointer-events:none;
@@ -102,7 +128,7 @@ a{color:var(--gold)}
 #banner .sub{font-size:1.05rem; font-weight:700; color:var(--ink); text-shadow:0 2px 10px rgba(40,20,0,.7); margin-top:.1em}
 
 #hint{
-  position:fixed; z-index:6; left:50%; top:calc(72px + var(--safe-top)); transform:translateX(-50%);
+  position:fixed; z-index:6; left:50%; top:calc(104px + var(--safe-top)); transform:translateX(-50%);
   max-width:calc(100vw - 28px); padding:8px 16px; border-radius:999px;
   background:rgba(255,246,221,.95); color:var(--gold-ink); font-weight:800; font-size:1rem; white-space:nowrap;
   box-shadow:0 4px 16px rgba(30,15,0,.3); pointer-events:none;
@@ -135,8 +161,7 @@ a{color:var(--gold)}
 #note .bd{display:none; font-size:.9rem; line-height:1.4; margin-top:3px}
 #note.open{align-items:flex-start}
 #note.open .bd{display:block}
-#nightNotes{margin-top:12px; align-self:flex-start}
-#nightNotes .ic{width:17px; height:17px; vertical-align:-3px; margin-right:5px; color:var(--gold)}
+
 .fn .new{display:inline-block; margin-left:8px; padding:0 7px; border-radius:999px; background:var(--gold); color:var(--gold-ink); font-size:.66rem; letter-spacing:.06em; text-transform:uppercase; vertical-align:2px}
 
 /* ---------- the front door ---------- */
@@ -240,6 +265,54 @@ a{color:var(--gold)}
 .card[aria-checked="true"] .art{background:var(--gold); color:var(--gold-ink)}
 .card[aria-checked="true"] .fact{max-height:7em; opacity:1; margin-top:8px}
 
+/* night can have four lessons, two buttons and a forecast on it, and a small
+   phone cannot show all that at once: the button that ends the night stays
+   in reach however far the rest scrolls */
+#night .sheet, #yearEnd .sheet{padding-bottom:0}
+#nightGo, #yeGo{position:sticky; bottom:0; margin-bottom:calc(14px + var(--safe-bot)); z-index:2}
+#yearEnd .sheet::after{content:""; display:block; position:sticky; bottom:0; height:calc(14px + var(--safe-bot)); margin-top:calc(-14px - var(--safe-bot)); background:#28481f; pointer-events:none}
+#yeGo[disabled]{opacity:1; filter:none; color:#d5e6c8; background:#4c6b3f; border-color:rgba(255,255,255,.12); box-shadow:0 5px 0 #2d4526, 0 -10px 18px #28481f}
+#nightGo[disabled]{opacity:1; filter:none; color:#d6cfee; background:#5a5270; border-color:rgba(255,255,255,.12); box-shadow:0 5px 0 #3b3550, 0 -10px 18px #1d1630}
+#night .sheet::after{content:""; display:block; position:sticky; bottom:0; height:calc(14px + var(--safe-bot)); margin-top:calc(-14px - var(--safe-bot)); background:#1d1630; pointer-events:none}
+@media (max-height:760px){
+  #night .card{padding:9px 12px}
+  #night .card .art{width:40px; height:40px; border-radius:12px}
+  #night .card .art .ic{width:24px; height:24px}
+  #night .sheet h2{font-size:1.4rem}
+  #night .lead{margin-bottom:.6em; font-size:.92rem}
+}
+/* a gold lesson: earned by granting the day's wish, and it looks it */
+.card.gold{background:linear-gradient(180deg,rgba(255,214,92,.2),rgba(255,180,40,.1)); border-color:rgba(255,214,92,.65)}
+.card.gold .art{background:linear-gradient(180deg,#ffe07a,#f5a81c); color:var(--gold-ink)}
+.card.gold b::after{content:"gold"; margin-left:8px; padding:1px 7px; border-radius:999px; background:var(--gold); color:var(--gold-ink); font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; vertical-align:2px}
+.card.gold{animation:deal .45s cubic-bezier(.2,1.3,.3,1) .21s both, glint 2.4s ease-in-out 1s infinite}
+@keyframes glint{0%,100%{box-shadow:0 0 0 0 rgba(255,214,92,0)}50%{box-shadow:0 0 0 4px rgba(255,214,92,.22)}}
+.under{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px}
+.under .pill .ic{width:17px; height:17px; vertical-align:-3px; margin-right:5px; color:var(--gold)}
+.under .pill[disabled]{opacity:.45; pointer-events:none}
+#nightNext{margin:12px 0 0; font-size:.86rem}
+#nightNext span{background:rgba(255,255,255,.06); font-weight:700; color:var(--soft)}
+#nightNext .lbl{background:none; padding-left:0; color:var(--dim); font-weight:600}
+#nightNext .warn{color:#ffb9a6} #nightNext .warn .ic{color:var(--bad)}
+
+.stars{display:flex; gap:8px; justify-content:center; margin:2px 0 8px}
+.stars svg{width:44px; height:44px; fill:rgba(255,255,255,.14); stroke:rgba(255,255,255,.3); stroke-width:1.2; stroke-linejoin:round}
+.stars svg.on{fill:#ffd65c; stroke:#c97f0a; animation:starpop .55s cubic-bezier(.2,1.8,.3,1) both; filter:drop-shadow(0 3px 8px rgba(255,200,60,.5))}
+@keyframes starpop{0%{transform:scale(.2) rotate(-40deg); opacity:0}100%{transform:none; opacity:1}}
+.news{margin:.6em 0 0; padding:9px 13px; border-radius:14px; background:rgba(255,214,92,.16); border:1px solid rgba(255,214,92,.5); color:var(--ink); font-weight:700; font-size:.94rem}
+.sheet h3{margin:1.3em 0 .7em; font-size:.78rem; letter-spacing:.12em; text-transform:uppercase; color:var(--gold)}
+
+.qcard{display:grid; grid-template-columns:48px 1fr; gap:2px 12px; align-items:center; text-align:left; width:100%; padding:12px 14px; border-radius:18px; background:rgba(255,255,255,.07); border:2px solid rgba(255,255,255,.1); transition:transform .12s, background .2s, border-color .2s}
+.qcard .art{grid-row:1 / span 2; width:48px; height:48px; border-radius:50%; display:grid; place-items:center; background:rgba(255,201,74,.16); color:var(--gold)}
+.qcard .art .ic{width:26px; height:26px}
+.qcard b{font-size:1.04rem; font-weight:800}
+.qcard span.ln{grid-column:2; color:var(--soft); font-size:.9rem; line-height:1.35}
+.qcard[aria-checked="true"]{background:rgba(255,201,74,.16); border-color:var(--gold)}
+.qcard[aria-checked="true"] .art{background:var(--gold); color:var(--gold-ink)}
+.qcard.locked{opacity:.5}
+.qcard.locked .art{background:rgba(255,255,255,.08); color:var(--dim)}
+#title .best b{color:#ffd65c}
+
 .jars{display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin:8px 0 10px; min-height:20px}
 .jar{width:38px; height:46px; position:relative; animation:deal .5s cubic-bezier(.2,1.5,.3,1) both}
 .jar svg{width:100%; height:100%; overflow:visible}
@@ -317,7 +390,8 @@ button:focus-visible,.card:focus-visible{outline:3px solid #fff; outline-offset:
   .card .fx{grid-column:auto}
   .card .lv{grid-row:auto; grid-column:auto; margin-top:6px}
   .sheet{width:min(700px,100%)}
-  #menu .sheet, #lost .sheet, #yearStart .sheet{width:min(520px,100%)}
+  #menu .sheet, #lost .sheet, #yearStart .sheet, #queens .sheet{width:min(520px,100%)}
+  #queens .cards{flex-direction:column}
 }
 /* a wide screen: the name and the door down the left, the hive beside them */
 @media (min-aspect-ratio:23/20){
@@ -331,6 +405,9 @@ button:focus-visible,.card:focus-visible{outline:3px solid #fff; outline-offset:
   #title .small{justify-content:flex-start}
 }
 @media (max-height:520px){
+  #wish{top:calc(60px + var(--safe-top))}
+  #hint{top:calc(94px + var(--safe-top))}
+  #queens .cards{display:grid; grid-template-columns:1fr 1fr}
   #banner{top:16%}
   #title{gap:3vh}
   /* a phone on its side: the sheets give up their air so the button stays in reach */
@@ -343,7 +420,7 @@ button:focus-visible,.card:focus-visible{outline:3px solid #fff; outline-offset:
   .card .art{width:38px; height:38px}
   .card .art .ic{width:22px; height:22px}
   .sheet .big{min-height:46px; margin-top:8px; font-size:1.05rem}
-  #nightNotes{margin-top:8px}
+  .under{margin-top:8px}
 }
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01s !important; transition-duration:.01s !important}

@@ -157,8 +157,12 @@ with a printed hinge and a snap latch, shown unpacking itself in 3D.
   year is six short days, each night the hive learns one thing from
   three (each with a true fact under it), and winter asks for two
   numbers that are on screen from the first minute: enough bees to hold
-  the cluster's heat, and enough honey to feed it. The rules have no
-  screen in them, so `tools/hive-check.js` plays six kinds of player
+  the cluster's heat, and enough honey to feed it. From the second day
+  there is more to be good at, none of it required: loads of one kind of
+  flower in a row grow, each day has a wish that earns a gold lesson,
+  a hornet who gets home comes back with her sisters, and each year earns
+  up to three stars that are kept across every hive and bring new queens. The rules have no
+  screen in them, so `tools/hive-check.js` plays seven kinds of player
   through a few hundred years and holds the game to a contract: doing
   nothing loses, both lazy extremes lose, a newcomer who follows the
   screen sees spring, and a careful keeper brings home more honey.
