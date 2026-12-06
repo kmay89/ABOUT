@@ -8330,7 +8330,7 @@ function castMeet() {
   /* face, name and words first; the talents rise in as the words are said */
   talentGo($("meetCard"), REDUCED ? 0 : 1100);
   if (!castMeetFace && typeof Avatar !== "undefined") { try { castMeetFace = Avatar.create($("meetFace")); } catch (e) { castMeetFace = null; } }
-  if (castMeetFace) { castMeetFace.resize(); castMeetFace.set(skill); castMeetFace.lookAt(0, 0); castMeetFace.mood("happy", 1500); castMeetFace.wake(4000); }
+  if (castMeetFace) { castMeetFace.resize(); castMeetFace.set(skill); castMeetFace.lookAt(0, 0); castMeetFace.mood("happy", 1500); castMeetFace.wake(4000); if (castMeetFace.enter) castMeetFace.enter(); }
   var syl = Cast.syllables(text);
   if (castMeetFace) castMeetFace.talk(300 + syl * 1000 / who.voice.rate, who.voice.rate);
   if (prefs.chatter) snd("babble", { hz: who.voice.hz, n: Math.min(10, syl), rate: who.voice.rate, seed: text.length });
@@ -10397,6 +10397,8 @@ function hubHostSync(walkedIn) {
     hubFace.resize();
     if (hubFace.id !== id) hubFace.set(id);
     hubFace.lookAt(0, 0); hubFace.mood("happy", 1400); hubFace.wake(3200);
+    /* a host you have not just been looking at comes up out of its pot */
+    if ((changed || walkedIn) && hubFace.enter) hubFace.enter();
   }
   /* something said as you walk in: when the host is new, when the room
      has been quiet a while, and always on the way back from a game */

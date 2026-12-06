@@ -20,13 +20,14 @@
 
 /* look: what avatar.js builds. body is the shape of the plant itself,
    top what grows out of it; colours are hex; pot is the pot it sits in.
-   eyes: how far apart, how big. voice: pitch in Hz and syllables a
+   eyes: how far apart, how big; iris, their colour; brows, if it has
+   them all the time. voice: pitch in Hz and syllables a
    second for the babble that plays under a line. */
 var CAST = {
   acorn: {
     name: "Acorn", title: "the newest seed on the ladder",
     look: { body: "acorn", top: "cap", col: "#b9773f", col2: "#6e4628", pot: "#c8663d",
-            eyes: { gap: 0.20, size: 1.15 }, blush: 0.55 },
+            eyes: { gap: 0.20, size: 1.15 }, blush: 0.55, iris: "#7a4a22" },
     voice: { hz: 520, rate: 13 },
     emotes: { worried: "💦", pleased: "✨" },
     style: {"name": "Knight lover", "desc": "Can't resist a knight move, and loves to hop into the middle.", "w": {"knight": 4, "centre": 1.4}},
@@ -67,7 +68,7 @@ var CAST = {
   sprout: {
     name: "Sprout", title: "learning, same as you",
     look: { body: "seed", top: "sprout", col: "#8bc34a", col2: "#4f8f2c", pot: "#c8663d",
-            eyes: { gap: 0.22, size: 1.05 }, blush: 0.5 },
+            eyes: { gap: 0.22, size: 1.05 }, blush: 0.5, iris: "#3f7d2a" },
     voice: { hz: 470, rate: 12 },
     emotes: { worried: "💦", pleased: "✨" },
     style: {"name": "Pawn pusher", "desc": "Marches its pawns forward, one brave step at a time.", "w": {"pawnPush": 2.6, "advance": 1.3}},
@@ -108,7 +109,7 @@ var CAST = {
   clover: {
     name: "Clover", title: "a little bit lucky",
     look: { body: "round", top: "clover", col: "#4caf6a", col2: "#2f8a4e", pot: "#e6dccb",
-            eyes: { gap: 0.24, size: 1.0 }, blush: 0.45 },
+            eyes: { gap: 0.24, size: 1.0 }, blush: 0.45, iris: "#b8860b" },
     voice: { hz: 430, rate: 12 },
     emotes: { worried: "💦", pleased: "🍀" },
     style: {"name": "Lucky", "desc": "Plays whatever feels lucky. You never know what's coming.", "w": {"flat": true, "knight": 1.3}},
@@ -149,7 +150,7 @@ var CAST = {
   club: {
     name: "Fern", title: "quiet, and noticing",
     look: { body: "tall", top: "fronds", col: "#5d9c59", col2: "#3b7039", pot: "#9aa4ad",
-            eyes: { gap: 0.20, size: 0.95 }, blush: 0.3 },
+            eyes: { gap: 0.20, size: 0.95 }, blush: 0.3, iris: "#5b6f8f" },
     voice: { hz: 360, rate: 10 },
     emotes: { worried: "💦", pleased: "♪" },
     style: {"name": "Careful", "desc": "Castles early, defends everything, and waits for you to slip.", "w": {"castle": 4, "retreat": 1.6, "capture": 0.8}},
@@ -190,7 +191,7 @@ var CAST = {
   bamboo: {
     name: "Bamboo", title: "bends, never breaks",
     look: { body: "segments", top: "leaves", col: "#9ccc65", col2: "#5f8f2f", pot: "#2f3a33",
-            eyes: { gap: 0.18, size: 0.9 }, band: "#c0392b", blush: 0.2 },
+            eyes: { gap: 0.18, size: 0.9 }, band: "#c0392b", blush: 0.2, iris: "#4a3a2a" },
     voice: { hz: 300, rate: 9 },
     emotes: { worried: "💦", pleased: "✨" },
     style: {"name": "Patient", "desc": "Quiet, solid moves. Bishops on long diagonals, pins that hold you still.", "w": {"bishop": 2.2, "castle": 2.5, "capture": 0.85, "advance": 0.9}},
@@ -231,7 +232,7 @@ var CAST = {
   cactus: {
     name: "Cactus", title: "prickly, and proud of it",
     look: { body: "cactus", top: "flower", col: "#4e9a5c", col2: "#2e6a3a", pot: "#c8663d",
-            eyes: { gap: 0.20, size: 0.85 }, brow: true, blush: 0.15 },
+            eyes: { gap: 0.20, size: 0.85 }, brow: true, blush: 0.15, iris: "#9a3f5a" },
     voice: { hz: 250, rate: 9 },
     emotes: { worried: "💢", pleased: "😏" },
     style: {"name": "Aggressive", "desc": "Checks, captures, and charges forward. Never backs down.", "w": {"check": 3, "capture": 2, "advance": 1.4, "retreat": 0.6}},
@@ -272,7 +273,7 @@ var CAST = {
   pine: {
     name: "Pine", title: "cold, clear calculation",
     look: { body: "cone", top: "tip", col: "#2e7d5b", col2: "#1d5a40", pot: "#7a8a96",
-            eyes: { gap: 0.19, size: 0.85 }, blush: 0.1 },
+            eyes: { gap: 0.19, size: 0.85 }, blush: 0.1, iris: "#3c8fb0" },
     voice: { hz: 280, rate: 10 },
     emotes: { worried: "❗", pleased: "✨" },
     style: {"name": "Calculating", "desc": "Precise. Trades when ahead, and counts every escape square.", "w": {"capture": 1.5, "centre": 1.4, "rook": 1.4}},
@@ -313,7 +314,7 @@ var CAST = {
   mentor: {
     name: "Oak", title: "old, and glad you came",
     look: { body: "trunk", top: "crown", col: "#8d6e4f", col2: "#4f8f3a", pot: "#5a3d2b",
-            eyes: { gap: 0.22, size: 0.9 }, specs: true, blush: 0.2 },
+            eyes: { gap: 0.22, size: 0.9 }, specs: true, blush: 0.2, iris: "#6b4a2b", brows: "bushy" },
     voice: { hz: 200, rate: 8 },
     emotes: { worried: "💦", pleased: "♪" },
     style: {"name": "Classical", "desc": "Centre, castling, and patient endgames. Every move a lesson.", "w": {"centre": 1.6, "castle": 2.5, "promo": 3}},

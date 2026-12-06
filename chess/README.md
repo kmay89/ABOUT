@@ -295,12 +295,16 @@ cast.js             who the coaches are: each one's name, a line about them,
                     the look of its face, its voice, and what it says at
                     each moment (hello, hello again, thinking, a capture
                     either way, check either way, ahead or behind, the end)
-avatar.js           the coach's face: a little plant in a pot, built from
-                    turned shapes and leaves in its own small WebGL canvas,
-                    that breathes, blinks, looks at the move, thinks with
-                    its head on one side, hops, droops and talks; and a
-                    still of each face for the ladder. Sleeps when nothing
-                    is happening
+avatar.js           the coach itself: a little plant in a pot, built from
+                    smooth turned shapes and leaves in its own small WebGL
+                    canvas, painted in two tones with a pattern where the
+                    plant has one, lit like a vinyl toy, with eyes that
+                    have lids, brows, a mouth with a tongue in it, arms,
+                    and a shadow on the ground. A pose is chased by
+                    springs, what grows on top follows the body, a hop
+                    squashes and stretches, and a feeling is seen in the
+                    air round it. A still of each for the ladder. Sleeps
+                    when nothing is happening
 press.js            what a finger does to a button: when a key goes down, how
                     long it stays down (long enough to be seen, however
                     quick the tap), where on it the light falls, and that
@@ -759,6 +763,18 @@ tools/              dev-only, never shipped:
                     layers end clear, hidden and a pixel big; reduced
                     motion draws nothing; a little game plays through; a
                     storm of everything stays under 400 particles
+  faces-check.js    every coach drawn, in frame and alive: outlines and
+                    springs in node (every spring settles, none runs away
+                    on a late frame); then all eight on the preview page —
+                    a real picture in the plant's own colour, nothing off
+                    the edge at rest, mid-hop or mid-habit; every mood a
+                    different pose; a pose that arrives over frames and
+                    overshoots; a top that follows; coming up out of the
+                    pot; eyes that wander; exactly at rest and drawing
+                    nothing when asleep; and still under reduced motion
+  cast-preview.html the eight coaches large, side by side and alive, with
+                    a button for every mood, habit and temper. Open it
+                    from a static server while tuning a face
   fx-preview.html   the real boards under the real effects layer, with a
                     button for every moment and a four-move game played
                     the way the app conducts it. Open it from a static
@@ -3162,15 +3178,74 @@ only when the material on the board already says so, and the check reads
 every line for squares, moves and verdicts. The words can be switched
 off (Settings, *Opponents talk*); the face still reacts.
 
-**They cost almost nothing.** The face is a few thousand triangles in a
+**They are made to be looked at** (`avatar.js`). Each is turned from
+smooth profiles and painted in two tones from its foot to its crown,
+with the pattern that plant has: scales on Acorn's cap, ribs and spines
+down Cactus, veins in every leaf, grain in Oak's bark, frost on the rims
+of Pine's tiers. They are lit like a vinyl toy in a window: a warm key,
+shadows that go cool rather than black, a bright rim from behind so the
+silhouette lifts off whatever it stands in front of, and a little
+darkness where the plant meets its pot. Each has eyes of its own colour
+with a pupil, two catchlights and real lids; brows; a mouth that smiles
+in a line and opens with a tongue in it; two arms, in whatever that
+plant has for arms; and a shadow on the ground under a glazed pot on its
+saucer.
+
+| | what it is | what is its own |
+|---|---|---|
+| Acorn | a nut in a scaled cap | the cap sits like a hat and flops after it; a leaf on the stalk; two small round hands |
+| Sprout | a seed with two seed-leaves | the leaves flap like ears, and wave hello with it |
+| Clover | a round head under a four-leaf clover | four hearts with their points together, the lucky one brighter; it twirls |
+| Fern | a tall stem in a crown of fronds | seven fronds that sway one after another |
+| Bamboo | a jointed stem in a red headband | the knot at the side and two tails that trail behind whatever the head does |
+| Cactus | ribbed, spined, frowning | a flower that opens when it is pleased with itself and shuts when it is not; arms with elbows |
+| Pine | a tree in three tiers | each tier follows the one below a beat later; a cap of snow |
+| Oak | a trunk under a canopy | every lump of leaf bobs for itself; two acorns swing; gold spectacles and bushy brows |
+
+**And to move.** Nothing snaps. What a face is asked to do is a pose,
+and the pose is chased by springs: it arrives a touch late, goes a touch
+too far, and settles, and two things asked for at once blend.
+
+- **Follow-through.** What grows on top is not posed at all. It is
+  dragged by how the body is moving, on the loosest springs there are,
+  so a cap flops, leaves trail and a pine whips from the bottom tier up.
+- **Squash and stretch.** A hop gathers on the ground, stretches as it
+  leaves and squashes as it lands; the shadow under the pot shrinks as
+  the plant rises.
+- **Hands.** Up and waving when it is delighted, hanging and forward
+  when it has lost, one raised and tapping while it thinks, both thrown
+  up in a shock, never quite still while it is awake.
+- **Eyes.** Lids come down in sixty milliseconds and up in a hundred
+  and ten, now and then twice. Pupils widen with pleasure and shrink
+  with fright. Smiling lifts the lower lids; glee shuts the eyes into
+  two arcs. Awake and left alone, they wander off and come back.
+- **A feeling in the air.** Sparks when it is pleased, more of them
+  when it is delighted; a tear from one eye and then the other when it
+  has lost; marks flying out either side of its head in a shock; the
+  three dots of a thought.
+- **Arriving.** Met for the first time, or waiting at the door of the
+  lobby, it comes up out of its pot, past its full height, and back,
+  with its hands in the air.
+- **Its habit, properly.** Acorn bounces with its hands up; Sprout
+  waves one arm and both leaves; Clover twirls with its arms out; Fern
+  sways with its arms counter-swinging; Bamboo bows with its eyes shut
+  and its arms at its sides; Cactus taps a hand with its brows down;
+  Pine ticks from side to side with its eyes; Oak nods and smiles.
+
+With reduced motion a pose is simply there: no springs, no hops, no
+sparks. It still changes expression and still blinks.
+
+**They cost almost nothing.** Each is a few thousand triangles in a
 small canvas, and its loop runs only while something is moving: a
-reaction, a line being said, the coach thinking. Between those it holds
+reaction, a line being said, the coach thinking, a spring still
+settling. Asleep it is exactly at rest. Between those it holds
 still and wakes for a blink every few seconds. The ladder in the lobby
 shows each face as a still, drawn once by one renderer off the page,
 because eight live faces would be eight WebGL contexts. Without WebGL
 the tag shows the coach's emoji instead.
 
-`cast-check.js` checks all of it.
+`cast-check.js` checks who they are and how they behave in the room;
+`faces-check.js` checks how they are drawn and how they move.
 
 ## Their boards
 
@@ -3751,6 +3826,7 @@ node chess/tools/motion-check.js   # every piece arrives, and no two the same wa
 node chess/tools/haptics-check.js  # every moment is felt, on time, and never smeared
 node chess/tools/press-check.js    # every key goes down under a finger, shows it, and comes back
 node chess/tools/cast-check.js     # the coach across the board is somebody, and minds its manners
+node chess/tools/faces-check.js    # every coach is drawn, in frame, and alive
 node chess/tools/homes-check.js    # each coach plays on its own board, and gives it up to whoever beats it
 node chess/tools/grain-check.js    # the wood is wood, and the same board twice is the same board
 node chess/tools/coach-check.js    # the room notices, says it, and keeps it
@@ -3809,6 +3885,10 @@ Designing a piece set? Open
 `http://localhost:8000/chess/tools/pieces-preview.html` beside the
 checker — it lines every set up under the board's own shader, with
 wireframe and baked-occlusion views and a per-piece triangle count.
+
+Tuning a face? Open
+`http://localhost:8000/chess/tools/cast-preview.html` — the eight coaches
+large and alive, with a button for every mood, habit and temper.
 
 Tuning an effect? Open
 `http://localhost:8000/chess/tools/fx-preview.html` — the carved and

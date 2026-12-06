@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Chess Room — the cast, up close</title>
+<!--
+  cast-preview.html — dev-only, never shipped.
+
+  The eight coaches (cast.js) drawn by the real avatar.js, large, side by
+  side, each alive in its own canvas, with a button for every mood, every
+  habit and every standing temper, so a face can be judged the way it
+  will be seen and a change to one can be compared against the other
+  seven.
+
+  Open it from a static server at the repo root:
+      python3 -m http.server 8000
+      open http://localhost:8000/chess/tools/cast-preview.html
+
+  ?size=60 draws them at the size they are beside a name in a game;
+  ?light puts them on a light card; ?mood=win starts them in a mood.
+  tools/faces-check.js drives the same page through window.__cast.
+-->
+<style>
+  :root{--room:#191512;--ink:#f0e8da;--soft:#b3a48f;--line:#463a2f;--card:#241e19;--card2:#2c241e;--amber:#f0a020}
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--room);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  #bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);
+       background:linear-gradient(var(--card),#201a15)}
+  #bar .sep{width:1px;background:var(--line);margin:0 4px}
+  button{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);
+         border-radius:999px;padding:4px 11px;cursor:pointer;font-size:.8em}
+  button:hover{border-color:var(--amber)}
+  #grid{display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;padding:12px}
+  .cell{position:relative;border-radius:18px;border:1px solid var(--line);overflow:hidden;text-align:center;padding-bottom:8px;
+        background:radial-gradient(circle at 50% 35%, #3a3028, #1d1814 75%)}
+  .cell.light{background:radial-gradient(circle at 50% 35%, #fff8e6, #d9c7a2 80%); color:#2a1d10}
+  .cell canvas{display:block;margin:0 auto;cursor:pointer}
+  .cell b{display:block;font-size:.95em}
+  .cell small{color:var(--soft);font-size:.74em}
+  .cell.light small{color:#6b5a44}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="grid"></div>
+<script src="../cast.js"></script>
+<script src="../avatar.js"></script>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var size = Math.max(48, Math.min(520, +q.get("size") || 280));
+  var grid = document.getElementById("grid"), bar = document.getElementById("bar"), faces = {};
+  Cast.ids().forEach(function (id, i) {
+    var who = Cast.get(id), cell = document.createElement("div");
+    cell.className = "cell" + (q.has("light") ? " light" : "");
+    var cv = document.createElement("canvas");
+    cv.style.width = size + "px"; cv.style.height = Math.round(size * 1.1) + "px";
+    cell.appendChild(cv);
+    cell.insertAdjacentHTML("beforeend", "<b>" + who.name + "</b><small>" + who.title + " · " + who.quirk + "</small>");
+    grid.appendChild(cell);
+    var A = Avatar.create(cv, { id: id });
+    faces[id] = A;
+    if (!A) { cell.insertAdjacentHTML("beforeend", "<br><small>no WebGL</small>"); return; }
+    A.wake(600000);
+    cv.addEventListener("click", function () { A.quirk(); A.mood("happy", 1500); });
+    cv.addEventListener("pointermove", function (e) {
+      var r = cv.getBoundingClientRect();
+      A.lookAt((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1));
+    });
+  });
+  function all(fn) { Cast.ids().forEach(function (id) { if (faces[id]) fn(faces[id], id); }); }
+  function btn(label, fn) { var b = document.createElement("button"); b.textContent = label; b.addEventListener("click", fn); bar.appendChild(b); }
+  function sep() { var s = document.createElement("span"); s.className = "sep"; bar.appendChild(s); }
+  ["idle", "happy", "gleeful", "win", "sad", "lose", "think", "surprised", "shocked"].forEach(function (m) {
+    btn(m, function () { all(function (A) { A.mood(m, m === "idle" ? 1 : 0); A.wake(600000); }); });
+  });
+  sep();
+  btn("habit", function () { all(function (A) { A.quirk(); }); });
+  btn("talk", function () { all(function (A, id) { A.talk(2400, Cast.get(id).voice.rate); }); });
+  btn("hello", function () { all(function (A) { if (A.enter) A.enter(); }); });
+  sep();
+  ["calm", "nervous", "smug"].forEach(function (b) { btn(b, function () { all(function (A) { A.base(b); A.wake(600000); }); }); });
+  /* for the checker */
+  window.__cast = { faces: faces, all: all };
+  if (q.has("mood")) all(function (A) { A.mood(q.get("mood"), 0); });
+  if (q.has("base")) all(function (A) { A.base(q.get("base")); });
+})();
+</script>
+</body>
+</html>
