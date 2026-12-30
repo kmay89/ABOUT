@@ -192,6 +192,33 @@ The levels were set by measurement, not by ear: every sound and six scenes
 were rendered through an offline audio context and checked for anything
 silent, anything that clips and a bed louder than what happens over it.
 
+**The front door keeps your hours.** Open the game early and the light on
+the title is low and there is mist on the grass; open it in the evening and
+the sun is going down gold; open it after dark and the bees are home, the
+comb is the only warm thing in the picture and there are crickets. It reads
+the clock on the device and nothing else.
+
+**The queens are told apart.** A keeper marks a queen with a dot of paint so
+she can be found among her daughters. Each queen here has her own colour of
+it, on the comb and in the picture you choose her by, and one who has not
+come yet is a shape in the dark.
+
+**The cellar is shelves.** A shelf to a harvest, the jars on it lit by what
+is in them, a gold lid on honey that came nearly all from one flower. Every
+harvest has a label: the flower painted by the hand that painted the
+meadow, the name, the year, the stars, whose hive it was. It is drawn on
+the device as a picture to keep or to send to somebody, and it goes nowhere
+unless the person holding it shares it.
+
+**The field notes are pages.** Paper and ink, and a flower's note is
+illustrated with the flower.
+
+**A slow device gets less picture, not a slower game.** The room times its
+own frames. If they are late it gives up the cheap things first (the mist,
+the canopy shade, half the grass, then sharpness), looks again, and puts
+them back if giving them up did not help, which is what a phone that is
+simply capped at thirty frames looks like. What it settles on is kept.
+
 ## Five things worth explaining
 
 **The rules have no screen in them.** `sim.js` is a function from a state
@@ -252,6 +279,7 @@ line, a hornet has a mark and a sound.
 python3 -m http.server 8000
 # open http://localhost:8000/hive/
 # http://localhost:8000/hive/?speed=4 runs the world fast, for looking at winter
+# ?hour=22 shows the front door at ten at night; ?q=0 to ?q=2 pins how much picture is drawn
 ```
 
 ```

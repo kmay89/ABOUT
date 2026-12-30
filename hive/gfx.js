@@ -62,6 +62,9 @@ function create(canvas) {
   const ctx = canvas.getContext("2d");
   const G = {
     W: 0, H: 0, dpr: 1, t: 0, calm: false,
+    /* how much picture this device can afford: 2 is all of it, 0 is the game
+       with the weather thinned out. app.js steps it down if frames run long. */
+    q: 2,
     cam: { cx: 0, cy: 0, scale: 400 },
     ground: {}, groundFrom: null, groundTo: "spring", groundMix: 1, canopy: null, frostSheet: null,
     sprites: { scale: 0, flowers: {} }, glows: {},
@@ -75,7 +78,7 @@ function create(canvas) {
   function resize(w, h, dpr) {
     G.W = w; G.H = h; G.dpr = dpr;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    G.ground = {}; G.canopy = null; G.frostSheet = null;
+    G.ground = {}; G.canopy = null; G.frostSheet = null; G.mist = null; G.vignette = null;
     G.sprites.scale = 0;
     G.ambient.length = 0; G.flies.length = 0; G.blades.length = 0;
   }
@@ -208,7 +211,7 @@ function create(canvas) {
   }
   /* light moving over the grass, the way wind shows on a field from a hill */
   function drawWind(view) {
-    if (G.calm || view.night > 0.6 || view.winter > 0.5) return;
+    if (G.calm || G.q < 1 || view.night > 0.6 || view.winter > 0.5) return;
     ctx.save(); ctx.globalCompositeOperation = "lighter";
     ctx.transform(1, 0, -0.45, 1, G.H * 0.225, 0);
     const span = G.W + G.H;
@@ -222,7 +225,7 @@ function create(canvas) {
   }
   /* blades that stand up out of the picture and lean when the wind crosses them */
   function drawBlades(view) {
-    const P = SEASON[view.season], want = G.calm ? 0 : Math.min(190, Math.round(G.W * G.H / 4200));
+    const P = SEASON[view.season], want = G.calm ? 0 : Math.round(Math.min(190, G.W * G.H / 4200) * [0.35, 0.65, 1][G.q]);
     if (G.blades.length !== want) {
       G.blades.length = 0;
       for (let i = 0; i < want; i++) G.blades.push({ x: hash(i * 3.1 + 7) * G.W, y: hash(i * 5.7 + 3) * G.H, l: 7 + 9 * hash(i * 9.3), c: i % 3, a: 0.55 + 0.4 * hash(i * 1.3) });
@@ -250,7 +253,7 @@ function create(canvas) {
       G.canopy = c;
     }
     const a = 0.3 * (1 - view.night * 0.7) * (1 - view.winter * 0.6);
-    if (a < 0.02) return;
+    if (a < 0.02 || G.q < 1) return;
     const s = Math.max(G.W, G.H) * 0.78, sw = G.calm ? 0 : Math.sin(G.t * 0.5) * 7, sw2 = G.calm ? 0 : Math.cos(G.t * 0.37) * 6;
     ctx.globalAlpha = a;
     ctx.drawImage(G.canopy, -s * 0.52 + sw + G.sun.x * 0.6, -s * 0.5 + sw2, s, s);
@@ -287,8 +290,9 @@ function create(canvas) {
   /* A flower is two sheets: what lies underneath (leaves, outer petals) and
      what stands in the middle of it. Drawn one after the other they are a
      flower; drawn at different sizes they are a flower opening.            */
-  function paintFlower(sp, giant) {
-    const L = D.SPECIES[sp].look, R = L.r * G.cam.scale * (giant ? 1.5 : 1) * G.dpr;
+  function paintFlower(sp, giant, px) {
+    /* px is for a portrait: paint her at exactly this size, whatever the camera is doing */
+    const L = D.SPECIES[sp].look, R = px || L.r * G.cam.scale * (giant ? 1.5 : 1) * G.dpr;
     const size = R * 3, back = sheet(size, size), front = sheet(size, size);
     const g = back.getContext("2d"), f = front.getContext("2d");
     g.translate(size / 2, size / 2); f.translate(size / 2, size / 2);
@@ -394,11 +398,11 @@ function create(canvas) {
     return G.sprites.flowers[key];
   }
   /* a bee, nose to the right. wing 0 and 1 are two beats in the air; -1 is walking */
-  function paintBee(len, kind, wing) {
+  function paintBee(len, kind, wing, look) {
     const L = len * G.dpr, S = L * 2.5, c = sheet(S, S), g = c.getContext("2d");
     g.translate(S / 2, S / 2);
     const wasp = kind === "wasp", hornet = kind === "hornet" || wasp, queen = kind === "queen";
-    const body = wasp ? "#ffe02a" : hornet ? "#f2a01c" : queen ? "#f2b030" : "#f8bd3c";
+    const body = wasp ? "#ffe02a" : hornet ? "#f2a01c" : queen ? (look && look.body) || "#f2b030" : "#f8bd3c";
     const dark = wasp ? "#14100a" : hornet ? "#2a1408" : "#3a2410";
     const ab = queen ? 0.52 : wasp ? 0.4 : 0.36, aw = queen ? 0.19 : wasp ? 0.15 : 0.21, th = hornet ? 0.2 : 0.185;
     const circle = function (x, y, r) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
@@ -461,7 +465,7 @@ function create(canvas) {
       g.globalAlpha = 1;
     }
     /* the queen is the one with a dot of paint on her, the way a keeper marks her */
-    if (queen) { g.fillStyle = "#7fd0ff"; circle(L * 0.12, 0, L * 0.078); g.fillStyle = "rgba(255,255,255,.75)"; circle(L * 0.1, -L * 0.025, L * 0.026); }
+    if (queen) { g.fillStyle = (look && look.mark) || "#7fd0ff"; circle(L * 0.12, 0, L * 0.078); g.fillStyle = "rgba(255,255,255,.75)"; circle(L * 0.1, -L * 0.025, L * 0.026); }
     return c;
   }
   /* comb cells, as sprites: empty wax, nine levels of honey, and a capped one */
@@ -507,9 +511,16 @@ function create(canvas) {
     edge(1, 3, "rgba(80,44,8,.5)", Math.max(0.8, r * 0.06));
     return c;
   }
+  function queenLook() { const q = D.QUEENS[G.queenId]; return q ? q.look : null; }
   function sprites() {
     const sc = G.cam.scale;
-    if (Math.abs(sc - G.sprites.scale) / (G.sprites.scale || 1) < 0.06) return;
+    if (Math.abs(sc - G.sprites.scale) / (G.sprites.scale || 1) < 0.06) {
+      /* the same size, but a different queen has moved in */
+      if (G.sprites.queenFor !== G.queenId && G.sprites.len) {
+        G.sprites.queen = paintBee(Math.min(G.sprites.len * 1.45, C.HEX * sc * 2.05), "queen", -1, queenLook()); G.sprites.queenFor = G.queenId;
+      }
+      return;
+    }
     G.sprites.scale = sc;
     G.sprites.flowers = {};
     const len = clamp(0.047 * sc, 12, 30), hex = C.HEX * sc;
@@ -518,7 +529,7 @@ function create(canvas) {
     /* on the comb a bee is one cell long, so a dozen of them are a crowd and not a heap */
     G.sprites.walkLen = Math.min(len * 0.8, hex * 1.25);
     G.sprites.walk = paintBee(G.sprites.walkLen, "bee", -1);
-    G.sprites.queen = paintBee(Math.min(len * 1.45, hex * 2.05), "queen", -1);
+    G.sprites.queen = paintBee(Math.min(len * 1.45, hex * 2.05), "queen", -1, queenLook()); G.sprites.queenFor = G.queenId;
     G.sprites.hornet = [paintBee(len * 2.3, "hornet", 0), paintBee(len * 2.3, "hornet", 1)];
     G.sprites.wasp = [paintBee(len * 1.5, "wasp", 0), paintBee(len * 1.5, "wasp", 1)];
     G.sprites.cell = { wax: paintCell(hex, "wax", 0), cap: paintCell(hex, "cap", 0), nurse: paintCell(hex, "nurse", 0), honey: [] };
@@ -530,7 +541,7 @@ function create(canvas) {
   }
 
   /* ================= the small things that fly off when something happens ================= */
-  function room() { return G.parts.length < (G.calm ? 90 : 460); }
+  function room() { return G.parts.length < (G.calm ? 90 : [130, 260, 460][G.q]); }
   function burst(x, y, col, n, speed, opt) {
     opt = opt || {};
     if (G.calm) n = Math.ceil(n / 3);
@@ -881,7 +892,7 @@ function create(canvas) {
     }
     /* the first few at home are the queen's court: a ring round her, facing in */
     if (ix < 5 && n > 7) {
-      const a = ix * TAU / 5 + G.t * 0.22, rr = C.HEX * 1.28, tx = Math.cos(a) * rr, ty = Math.sin(a) * rr;
+      const a = ix * TAU / 5 + G.t * 0.22, rr = C.HEX * 1.46, tx = Math.cos(a) * rr, ty = Math.sin(a) * rr;
       v.x = lerp(v.x, tx, Math.min(1, dt * 2.5)); v.y = lerp(v.y, ty, Math.min(1, dt * 2.5));
       v.a = a + Math.PI + Math.sin(G.t * 3 + v.ph) * 0.15; v.court = true;
       return;
@@ -1174,7 +1185,7 @@ function create(canvas) {
   /* ================= the air: pollen, leaves, snow, fireflies ================= */
   function drawAmbient(view, dt) {
     const season = view.season, night = view.night, P = SEASON[season];
-    const want = G.calm ? 8 : season === "winter" ? 110 : season === "autumn" ? 26 : 34;
+    const want = G.calm ? 8 : Math.round((season === "winter" ? 110 : season === "autumn" ? 26 : 34) * [0.4, 0.7, 1][G.q]);
     while (G.ambient.length < want) G.ambient.push({ x: Math.random() * G.W, y: Math.random() * G.H, ph: Math.random() * TAU, v: 0.5 + Math.random(), r: 1 + Math.random() * 1.8, z: Math.random() });
     if (G.ambient.length > want) G.ambient.length = want;
     /* a season comes in on the wind, once */
@@ -1267,11 +1278,33 @@ function create(canvas) {
   function drawMorning(view) {
     const m = view.winter > 0.3 ? 0 : clamp(1 - view.dayU / 0.2, 0, 1) * (1 - view.night);
     if (m < 0.02) return;
-    for (let i = 0; i < 6; i++) {
-      const x = ((hash(i * 4.1) + G.t * 0.012 * (0.5 + hash(i))) % 1.3 - 0.15) * G.W, y = hash(i * 9.7) * G.H, r = Math.max(G.W, G.H) * (0.3 + 0.2 * hash(i * 2.2));
-      light(x, y, r, "#ffffff", 0.2 * m);
+    /* mist: painted once, small, and laid over the grass twice at two speeds.
+       It used to be six lights each as big as the screen, and it was a third
+       of the cost of the whole picture for something nobody looks at twice. */
+    if (G.q > 0) {
+      if (!G.mist) {
+        const c = sheet(160, 160), g = c.getContext("2d");
+        for (let i = 0; i < 9; i++) {
+          const x = hash(i * 4.1) * 160, y = hash(i * 9.7) * 160, r = 34 + 40 * hash(i * 2.2);
+          /* drawn at both ends so the sheet can slide past its own edge without a seam */
+          for (const ox of [-160, 0, 160]) {
+            const rg = g.createRadialGradient(x + ox, y, 0, x + ox, y, r);
+            rg.addColorStop(0, "rgba(255,255,255,.5)"); rg.addColorStop(0.45, "rgba(255,255,255,.2)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+            g.fillStyle = rg; g.fillRect(x + ox - r, y - r, r * 2, r * 2);
+          }
+        }
+        G.mist = c;
+      }
+      const big = Math.max(G.W, G.H) * 1.25;
+      for (let i = 0; i < 2; i++) {
+        const off = ((G.calm ? 0.3 : G.t * (0.006 + 0.005 * i)) + i * 0.47) % 1;
+        ctx.globalAlpha = (i ? 0.4 : 0.55) * m;
+        ctx.drawImage(G.mist, -off * big, -big * 0.1 * i, big, big);
+        ctx.drawImage(G.mist, (1 - off) * big, -big * 0.1 * i, big, big);
+      }
+      ctx.globalAlpha = 1;
     }
-    if (!G.calm) {
+    if (!G.calm && G.q > 0) {
       ctx.globalCompositeOperation = "lighter";
       for (let i = 0; i < 26; i++) {
         const tw = Math.sin(G.t * 2.4 + i * 1.9);
@@ -1299,7 +1332,7 @@ function create(canvas) {
       const sg = ctx.createLinearGradient(side > 0 ? G.W : 0, 0, side > 0 ? G.W * 0.25 : G.W * 0.75, G.H * 0.4);
       sg.addColorStop(0, "rgba(255,214,150," + 0.42 * k + ")"); sg.addColorStop(1, "rgba(255,214,150,0)");
       ctx.fillStyle = sg; ctx.fillRect(0, 0, G.W, G.H);
-      if (!G.calm) {
+      if (!G.calm && G.q > 1) {
         ctx.save(); ctx.translate(side > 0 ? G.W : 0, -G.H * 0.1); ctx.rotate(side > 0 ? 2.5 : 0.64);
         for (let i = 0; i < 4; i++) {
           const y = (i - 1.5) * G.H * 0.16 + Math.sin(G.t * 0.25 + i * 2) * 14, bh = G.H * (0.035 + 0.02 * hash(i));
@@ -1362,9 +1395,14 @@ function create(canvas) {
       ctx.globalAlpha = winter * (0.75 + 0.2 * G.gust); ctx.drawImage(G.frostSheet, 0, 0, G.W, G.H); ctx.globalAlpha = 1;
     }
     /* the edges of the picture, a little darker, so the middle is where you look */
-    const vg = ctx.createRadialGradient(G.W / 2, G.H / 2, Math.min(G.W, G.H) * 0.45, G.W / 2, G.H / 2, Math.max(G.W, G.H) * 0.78);
-    vg.addColorStop(0, "rgba(20,12,0,0)"); vg.addColorStop(1, "rgba(20,12,0,.32)");
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, G.W, G.H);
+    if (!G.vignette) {
+      const k = 0.25, w = G.W * k, h = G.H * k, c = sheet(w, h), g = c.getContext("2d");
+      const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.45, w / 2, h / 2, Math.max(w, h) * 0.78);
+      vg.addColorStop(0, "rgba(20,12,0,0)"); vg.addColorStop(1, "rgba(20,12,0,.32)");
+      g.fillStyle = vg; g.fillRect(0, 0, w, h);
+      G.vignette = c;
+    }
+    ctx.drawImage(G.vignette, 0, 0, G.W, G.H);
   }
 
   /* the wind, coming: a ring that closes on the cluster. Tap when it lands. */
@@ -1391,6 +1429,14 @@ function create(canvas) {
     if (G.warm > 0.3 && !G.calm && Math.random() < 0.5 && room()) G.parts.push({ kind: "steam", x: x + (Math.random() - 0.5) * R * 0.8, y: y - R * 0.2, vx: (Math.random() - 0.5) * 20, vy: -30 - Math.random() * 30, g: 0, life: 0, max: 1.1, col: "#ffffff", r: 5 + Math.random() * 5 });
   }
   function drawFocus() {
+    /* under a mouse: a soft ring, so the thing says it can be pressed */
+    G.hoverIn = lerp(G.hoverIn || 0, G.hover ? 1 : 0, Math.min(1, G.dt * 14));
+    if (G.hover) G.hoverLast = G.hover;
+    if (G.hoverIn > 0.03 && G.hoverLast && G.hoverLast !== G.focus) {
+      const h = G.hoverLast, hx = sx(h.x), hy = sy(h.y), hr = h.r * G.cam.scale + 5 + 3 * G.hoverIn;
+      ctx.globalAlpha = 0.55 * G.hoverIn; ctx.strokeStyle = "#fffbe6"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(hx, hy, hr, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+    }
     if (!G.focus) return;
     const x = sx(G.focus.x), y = sy(G.focus.y), r = G.focus.r * G.cam.scale + 12;
     ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.lineDashOffset = -G.t * 20;
@@ -1401,6 +1447,7 @@ function create(canvas) {
   /* ================= one frame ================= */
   function draw(s, dt, view) {
     G.t += dt; G.dt = dt;
+    G.queenId = s.queen || "meadow";
     sprites();
     setSeason(view.season);
     G.flowOn = !!view.flow;
@@ -1457,6 +1504,23 @@ function create(canvas) {
     forget();
   }
 
+  /* A picture of a queen or a flower for the page to use, painted by the
+     same hand as the ones in the meadow and at whatever size is asked, so
+     the field notes, the queens and a jar's label are illustrated with the
+     things themselves. The sheet is twice px across, for sharp screens. */
+  function picture(kind, id, px) {
+    const S = Math.round(px * 2), c = sheet(S, S), g = c.getContext("2d");
+    if (kind === "queen") {
+      const q = D.QUEENS[id], img = paintBee(S / 2.5 / G.dpr * 1.62, "queen", -1, q && q.look);
+      g.translate(S / 2, S / 2); g.rotate(-0.9); g.drawImage(img, -img.width / 2, -img.height / 2);
+    } else if (D.SPECIES[id]) {
+      /* a flower's sheet has room round it for its leaves: come in past that */
+      const d = S * 1.36, fs = paintFlower(id, false, d / 3), o = (S - d) / 2;
+      g.drawImage(fs.back, o, o, d, d); g.drawImage(fs.front, o, o, d, d);
+    }
+    return c;
+  }
+
   return {
     G: G, resize: resize, draw: draw, sx: sx, sy: sy,
     burst: burst, ring: ring, float: float, drop: drop, rays: rays, petals: petals, punch: punch, flash: flash,
@@ -1464,6 +1528,8 @@ function create(canvas) {
     popCell: function (i) { G.cellPop[i] = 1; },
     bounce: function (id) { if (G.flowers[id]) G.flowers[id].bounce = 1; },
     flowerRadius: flowerRadius,
+    picture: picture,
+    portrait: function (kind, id, px) { return picture(kind, id, px).toDataURL("image/png"); },
     born: function (id) { if (G.bees[id]) G.bees[id].born = 1; }
   };
 }
