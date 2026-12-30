@@ -153,11 +153,44 @@ index.html   the page: a canvas, three chips, and the sheets that slide up
 hive.css     everything that is not the meadow
 data.js      flowers, the things a hive can learn, the years, the field notes
 sim.js       the hive, with no screen anywhere in it
-gfx.js       the meadow, the comb and every bee, painted from above
-sound.js     every sound, made as it plays; no audio files
+gfx.js       the meadow, the comb and every bee, painted from above; no image files
+sound.js     every sound and the music, made as it plays; no audio files
 app.js       taps in, pictures and sound out
 sw.js, manifest.webmanifest, icons/
 ```
+
+## How it looks and sounds
+
+There is not an image or an audio file in the room. `gfx.js` paints every
+flower, bee, hornet and cell of comb into a sheet the first time the camera
+wants it at that size, and stamps from there; `sound.js` makes every sound
+as it plays.
+
+**The picture.** The sun crosses the sky each day, so shadows are long at
+dawn, short at noon and long the other way by dusk. Wind crosses the grass
+in bands and the blades lean with it. Each season has its own ground, its
+own light and its own weather in the air: pollen in spring, seed fluff in
+summer, leaves in autumn, snow and frost in winter. A scout who has found a
+flower dances a figure of eight over it before the others come. A finished
+ring of comb sends a wave out across the cells. A hornet going down stops
+the world for a tenth of a second.
+
+**The sound.** Everything is in one room (a reverb made from two seconds of
+noise dying away) and is placed left or right where it happened on screen.
+Under the game a slow tune writes itself in the key of the season, out of
+the same five notes the nectar plays, so the two cannot clash: it thins at
+night and nearly stops in winter. Birds sing by day in the warm half of the
+year, crickets at night, and a hornet somewhere on the meadow is a low
+drone before she is anything else.
+
+**The page.** Buttons answer under the finger, the strip arrives a chip at
+a time, a bar that is filling has light running along it, and a gold lesson
+has light crossing it. None of it carries meaning, and all of it stops for
+a device that asks for less motion or a player who turns on calm motion.
+
+The levels were set by measurement, not by ear: every sound and six scenes
+were rendered through an offline audio context and checked for anything
+silent, anything that clips and a bed louder than what happens over it.
 
 ## Five things worth explaining
 
