@@ -50,8 +50,51 @@ let nightAmt = 0, winterAmt = 0, last = 0, mixT = 0, snap = true;
 /* ?speed=4 runs the world fast. It is for tools/hive-open-check.js and for
    looking at winter without waiting for it; nothing in the game sets it. */
 const SPEED = Math.max(0.25, Math.min(12, +(new URLSearchParams(location.search).get("speed")) || 1));
+/* The front door keeps your hours. Open it early and the light is low and
+   there is mist on the grass; open it in the evening and the sun is going
+   down gold; open it after dark and the bees are home, the comb is the only
+   warm thing in the picture and there are crickets. ?hour=22 is for looking
+   at it at another time of day than the one it is. */
+const HOUR = new URLSearchParams(location.search).get("hour");
+function hourLight() {
+  const d = new Date(), h = HOUR !== null && HOUR !== "" && !isNaN(+HOUR) ? +HOUR : d.getHours() + d.getMinutes() / 60;
+  if (h >= 21.5 || h < 4.5) return { dayU: 0.5, night: 0.92 };
+  if (h < 8) return { dayU: 0.02 + 0.18 * (h - 4.5) / 3.5, night: Math.max(0, 0.92 * (1 - (h - 4.5) / 1.2)) };
+  if (h < 17.5) return { dayU: 0.2 + 0.46 * (h - 8) / 9.5, night: 0 };
+  if (h < 20) return { dayU: 0.68 + 0.32 * (h - 17.5) / 2.5, night: 0 };
+  return { dayU: 1, night: 0.92 * (h - 20) / 1.5 };
+}
+let doorLight = hourLight(), doorT = 0;
 let flowerTaps = 0, layT = 0, enterT = 0, idleT = 0, thinT = 0, goalHintT = 0, streakHintT = 0, wishHintT = 0, pendingSheet = null, focusIx = -1;
 let lostAt = 0, slowT = 0, honeyShown = 0;
+
+/* ---------- keeping it smooth ----------
+   The meadow is drawn at one of three levels: all of it; the same with a
+   softer canvas and thinner weather; and the game with the weather nearly
+   gone. It starts at the best this device has managed before and steps down
+   when most frames in a second and a half run long.
+
+   A step down has to earn its keep. Some phones hold every page to thirty
+   frames a second to save the battery, and no amount of drawing less will
+   change that, so if the step made no difference it is taken back and the
+   question is not asked again. ?q=0..2 pins a level, for looking at one. */
+const QPIN = new URLSearchParams(location.search).get("q");
+let quality = QPIN !== null ? Math.max(0, Math.min(2, +QPIN || 0)) : Math.min(2, (store.q === undefined ? 2 : store.q) + 1);
+const gov = { n: 0, slow: 0, sum: 0, warm: 0, before: 0, locked: QPIN !== null };
+function govern(ms) {
+  if (gov.locked || paused || ms > 250) return;
+  if (gov.warm < 90) { gov.warm++; return; }            /* sprites are being painted: not a fair second */
+  gov.n++; gov.sum += ms; if (ms > 24) gov.slow++;
+  if (gov.n < 90) return;
+  const avg = gov.sum / gov.n, slow = gov.slow > 54;
+  gov.n = gov.slow = gov.sum = 0;
+  if (gov.before) {
+    /* the last step down: did it buy anything? */
+    if (avg > gov.before * 0.87) { quality++; gov.locked = true; store.q = quality; save(); fit(); return; }
+    gov.before = 0; store.q = quality; save();
+  }
+  if (slow && quality > 0) { gov.before = avg; quality--; gov.warm = 0; fit(); }
+}
 const shown = {};
 
 /* ---------- small helpers ---------- */
@@ -73,17 +116,134 @@ function nextQueen(n) {
 }
 function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
 const STAR = '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6L12 16.7 6.5 19.6l1.2-6L3.2 9.4l6.1-.8z"/>';
+/* a jar of honey: glass, a ridged lid, honey that is darker where it is
+   deep, the line where it stops, a paper label and the light on the glass */
 function jarSvg(col) {
   return '<svg viewBox="0 0 38 46" aria-hidden="true"><rect class="lid" x="9" y="2" width="20" height="7" rx="2"/>' +
+    '<path class="ridge" d="M12.5 4.3h13M12.5 6.7h13"/>' +
     '<path class="glass" d="M8 9h22c3 2 4 5 4 8v20a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V17c0-3 1-6 4-8z"/>' +
-    '<path d="M5.5 20h27v17a4 4 0 0 1-4 4H9.5a4 4 0 0 1-4-4z" fill="' + col + '"/>' +
-    '<rect class="shine" x="9" y="22" width="3.5" height="13" rx="1.7"/></svg>';
+    '<path d="M5.5 19h27v18a4 4 0 0 1-4 4H9.5a4 4 0 0 1-4-4z" fill="' + col + '"/>' +
+    '<path class="deep" d="M5.5 30h27v7a4 4 0 0 1-4 4H9.5a4 4 0 0 1-4-4z"/>' +
+    '<path class="top" d="M5.5 19h27v2.1h-27z"/>' +
+    '<rect class="label" x="12.5" y="26.5" width="13" height="9" rx="1.6"/>' +
+    '<path class="hex" d="M19 28.2l2.4 1.4v2.8L19 33.8l-2.4-1.4v-2.8z"/>' +
+    '<rect class="shine" x="7.4" y="13" width="2.5" height="23" rx="1.25"/><rect class="shine s2" x="29.4" y="14.5" width="1.5" height="8" rx=".75"/></svg>';
 }
+/* pictures for the page, painted by the meadow's own hand and kept */
+const pics = {};
+function pic(kind, id, px) {
+  const k = kind + ":" + id + ":" + px;
+  if (!pics[k]) { try { pics[k] = gfx.portrait(kind, id, px); } catch (e) { pics[k] = ""; } }
+  return pics[k];
+}
+/* ---------- the label ----------
+   Honey a hive could spare is jarred, and a jar has a label. This draws it:
+   the flower most of the honey came from, by the hand that painted the
+   meadow; what it is called; the year; whose hive it was. It is a picture
+   to keep or to send to somebody, and it is made here, on this device.
+   Nothing goes anywhere unless the person holding it chooses to share it. */
+function drawLabel(lot) {
+  const LW = 1080, LH = 1350, c = document.createElement("canvas"); c.width = LW; c.height = LH;
+  const g = c.getContext("2d"), F = "ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+  const named = !!(lot.sp && D.SPECIES[lot.sp]), col = named ? D.SPECIES[lot.sp].honey : "#f0b93a", mid = LW / 2;
+  const hexAt = function (x, y, r) { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); };
+  const box = function (x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  /* letters set wide, the way a label's small print is */
+  const spaced = function (text, y, font, fill, gap) {
+    g.font = font; g.fillStyle = fill; g.textAlign = "left"; g.textBaseline = "middle";
+    let w = -gap; for (const ch of text) w += g.measureText(ch).width + gap;
+    let x = mid - w / 2; for (const ch of text) { g.fillText(ch, x, y); x += g.measureText(ch).width + gap; }
+  };
+  /* paper, lighter in the middle, with comb faintly printed all over it */
+  const pg = g.createRadialGradient(mid, LH * 0.4, 80, mid, LH / 2, LH * 0.78);
+  pg.addColorStop(0, "#fffbee"); pg.addColorStop(1, "#f1dfae");
+  g.fillStyle = pg; g.fillRect(0, 0, LW, LH);
+  g.strokeStyle = "rgba(168,116,26,.11)"; g.lineWidth = 3;
+  for (let row = -1; row < 21; row++) for (let q = -1; q < 15; q++) { hexAt(q * 46 * 1.732 + (row % 2 ? 46 * 0.866 : 0), row * 69, 46); g.stroke(); }
+  g.strokeStyle = "#7a4c12"; g.lineWidth = 10; box(40, 40, LW - 80, LH - 80, 46); g.stroke();
+  g.strokeStyle = "#c99a3a"; g.lineWidth = 4; box(62, 62, LW - 124, LH - 124, 32); g.stroke();
+  spaced("HIVE MIND", 152, "800 38px " + F, "#8a5a1c", 12);
+  /* the flower, on a pool of the honey it made */
+  const cy = 468, hg = g.createRadialGradient(mid, cy, 30, mid, cy, 340);
+  hg.addColorStop(0, col + "ee"); hg.addColorStop(0.55, col + "66"); hg.addColorStop(1, col + "00");
+  g.fillStyle = hg; g.beginPath(); g.arc(mid, cy, 340, 0, Math.PI * 2); g.fill();
+  const flower = function (sp, x, y, px) { try { g.drawImage(gfx.picture("flower", sp, px / 2), x - px / 2, y - px / 2, px, px); } catch (e) { /* no picture: the words still say it */ } };
+  if (named) flower(lot.sp, mid, cy, 540);
+  else {
+    /* wildflower honey is three of them: what was most in it, and its neighbours */
+    const all = Object.keys(D.SPECIES), at = Math.max(0, all.indexOf(lot.w));
+    flower(all[(at + 2) % all.length], mid - 190, cy + 40, 330); flower(all[(at + 4) % all.length], mid + 190, cy + 40, 330); flower(all[at], mid, cy - 20, 420);
+  }
+  /* what it is called, as large as the label has room for */
+  const name = lot.name.replace(/\b[a-z]/g, function (ch) { return ch.toUpperCase(); });
+  let size = 108; g.font = "900 " + size + "px " + F;
+  while (g.measureText(name).width > LW - 220 && size > 56) { size -= 4; g.font = "900 " + size + "px " + F; }
+  let y = 838;
+  if (lot.pure) {
+    g.font = "800 34px " + F; const pw = 190;
+    g.fillStyle = "#ffc23a"; box(mid - pw / 2, 766, pw, 58, 29); g.fill(); g.strokeStyle = "#a86a08"; g.lineWidth = 3; g.stroke();
+    spaced("PURE", 796, "800 32px " + F, "#4a2c04", 9);
+    y = 896;
+  }
+  g.font = "900 " + size + "px " + F; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#3a2206"; g.fillText(name, mid, y);
+  g.font = "700 46px " + F; g.fillStyle = "#7a5a2a"; g.fillText("Year " + lot.y + "  ·  " + plural(lot.n, "jar"), mid, y + 92);
+  /* the stars that year earned, if it is a year that was kept since stars were */
+  if (lot.st !== undefined) {
+    for (let i = 0; i < 3; i++) {
+      const x = mid + (i - 1) * 96, sy0 = y + 190;
+      g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 17 : 38; g[k ? "lineTo" : "moveTo"](x + Math.cos(a) * r, sy0 + Math.sin(a) * r); } g.closePath();
+      g.lineJoin = "round"; g.lineWidth = 5; g.strokeStyle = "#a86a08";
+      if (i < lot.st) { g.fillStyle = "#ffc23a"; g.fill(); } else { g.fillStyle = "rgba(168,106,8,.1)"; g.fill(); }
+      g.stroke();
+    }
+  }
+  /* whose hive */
+  const q = lot.q && D.QUEENS[lot.q];
+  if (q) {
+    g.font = "700 40px " + F; const txt = "From the hive of " + q.name, tw = g.measureText(txt).width, x0 = mid - (tw + 104) / 2, qy = 1168;
+    g.fillStyle = "#ffe9a8"; g.beginPath(); g.arc(x0 + 44, qy, 44, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = q.look ? q.look.mark : "#c99a3a"; g.lineWidth = 6; g.stroke();
+    try { g.drawImage(gfx.picture("queen", lot.q, 44), x0, qy - 44, 88, 88); } catch (e) { /* her name is enough */ }
+    g.fillStyle = "#5a4020"; g.textAlign = "left"; g.fillText(txt, x0 + 104, qy + 2);
+  }
+  spaced("KMAY89.COM / HIVE", 1262, "700 26px " + F, "#a07a3a", 7);
+  return c;
+}
+let labelBlob = null, labelName = "hive-mind-honey.png";
+function openLabel(lot) {
+  const c = drawLabel(lot);
+  labelName = "hive-mind-" + (lot.pure ? "pure-" : "") + lot.name.toLowerCase().replace(/[^a-z]+/g, "-") + "-year-" + lot.y + ".png";
+  $("labelImg").src = c.toDataURL("image/png");
+  $("labelImg").alt = "A honey label: " + (lot.pure ? "pure " : "") + lot.name.toLowerCase() + ", year " + lot.y + ", " + plural(lot.n, "jar") + ".";
+  labelBlob = null; c.toBlob(function (b) { labelBlob = b; }, "image/png");
+  snd.play("sheet"); $("labelView").classList.remove("hide");
+}
+function closeLabel() {
+  $("labelView").classList.add("hide");
+  /* it sits over another sheet, which is still open and still holding the game */
+  if (!document.querySelector(".ov:not(.hide)") && mode === "play") { paused = false; last = 0; }
+}
+$("labelClose").addEventListener("click", closeLabel);
+$("labelSave").addEventListener("click", function () {
+  if (!labelBlob) return;
+  let file = null;
+  try { file = new File([labelBlob], labelName, { type: "image/png" }); } catch (e) { file = null; }
+  /* a phone offers its own sheet: photos, messages, whatever it has. Anything else gets a download. */
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: "Hive Mind" }).catch(function () { /* they changed their mind */ }); return; }
+  const a = document.createElement("a"), url = URL.createObjectURL(labelBlob);
+  a.href = url; a.download = labelName; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+});
+
+/* which small picture goes with which field note */
+const NOTE_ICON = { deliver: "drop", cell: "honey", grow: "cradle", ring: "honey", lay: "crown", hatch: "egg", recruit: "dance", dusk: "dawn", hornetIn: "hornet", hornetDown: "shield",
+  rain: "rain", refresh: "flower", idle: "bee", winter: "snow", huddle: "snow", thaw: "sun", jar: "jar", pure: "flower", streak: "flower", flow: "drop", wasp: "hornet", escaped: "eye" };
 
 /* ---------- fitting the meadow to the screen ---------- */
 function fit() {
   W = innerWidth; H = innerHeight;
-  gfx.resize(W, H, Math.min(2, self.devicePixelRatio || 1));
+  gfx.G.q = quality;
+  gfx.resize(W, H, Math.min([1, 1.5, 2][quality], self.devicePixelRatio || 1));
   /* the strip, and under it the line the day's wish sits on */
   const hud = $("hud"), top = hud.classList.contains("hide") ? 20 : hud.getBoundingClientRect().bottom + 40;
   play = { x: 0, y: top, w: W, h: Math.max(120, H - top - 22) };
@@ -499,6 +659,12 @@ function tapAt(px, py) {
   focusIx = -1; gfx.G.focus = null;
   if (s.phase === "winter") { Sim.huddle(s); return; }
   if (s.phase !== "day" && s.phase !== "dusk") return;
+  const best = under(px, py);
+  if (best) act(best);
+  else { gfx.ring(px, py, "rgba(255,255,255,.8)", 4, 24, 0.4, 2); snd.play("tap"); }
+}
+/* what a tap at this point would land on, if anything */
+function under(px, py) {
   const sc = gfx.G.cam.scale, wx = (px - gfx.G.cam.cx) / sc, wy = (py - gfx.G.cam.cy) / sc, finger = 30 / sc;
   /* the thing that is hunting your bees gets first claim on a tap */
   let best = null, bd = 1e9;
@@ -509,10 +675,22 @@ function tapAt(px, py) {
     const score = d / reach - (t.kind === "hornet" ? 2 : 0);
     if (score < bd) { bd = score; best = t; }
   }
-  if (best) act(best);
-  else { gfx.ring(px, py, "rgba(255,255,255,.8)", 4, 24, 0.4, 2); snd.play("tap"); }
+  return best;
 }
-canvas.addEventListener("pointerdown", function (e) { e.preventDefault(); canvas.focus({ preventScroll: true }); tapAt(e.clientX, e.clientY); });
+canvas.addEventListener("pointerdown", function (e) { e.preventDefault(); canvas.focus({ preventScroll: true }); gfx.G.hover = null; tapAt(e.clientX, e.clientY); });
+/* a mouse can say what it is about to do before it does it: whatever is
+   under it lifts a little and the pointer becomes a hand. A finger cannot
+   hover, so none of this is for touch. */
+let hoverAt = null;
+canvas.addEventListener("pointermove", function (e) { hoverAt = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null; });
+canvas.addEventListener("pointerleave", function () { hoverAt = null; });
+function hover() {
+  const can = hoverAt && mode === "play" && !paused && s && (s.phase === "day" || s.phase === "dusk");
+  const t = can ? under(hoverAt.x, hoverAt.y) : null;
+  gfx.G.hover = t;
+  const cur = t || (hoverAt && mode === "play" && !paused && s && s.phase === "winter") ? "pointer" : "";
+  if (canvas.style.cursor !== cur) canvas.style.cursor = cur;
+}
 canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
 document.addEventListener("pointerdown", function (e) {
@@ -659,7 +837,8 @@ $("nightGo").addEventListener("click", function () {
   Sim.pickCard(s, nightPick);
 });
 
-let keepSel = [];
+let keepSel = [], yearLot = null;
+$("yeLabel").addEventListener("click", function () { if (yearLot) openLabel(yearLot); });
 function openYearEnd(e) {
   const named = e.label.share >= 0.4 && !!D.SPECIES[e.label.sp];
   const col = named ? D.SPECIES[e.label.sp].honey : "#f0b93a";
@@ -677,13 +856,20 @@ function openYearEnd(e) {
   const before = store.stars, after = before + (fresh ? e.stars : 0), news = [];
   const r0 = rankOf(before), r1 = rankOf(after);
   if (r1.name !== r0.name) news.push("You are a " + r1.name.toLowerCase() + " now.");
-  for (const k of queensOpen(after)) if (queensOpen(before).indexOf(k) < 0) news.push(D.QUEENS[k].name + " will lead your next hive, if you ask her.");
+  let came = "";
+  for (const k of queensOpen(after)) if (queensOpen(before).indexOf(k) < 0) { news.push(D.QUEENS[k].name + " will lead your next hive, if you ask her."); came = k; }
   if (e.jars > store.best.yearJars && store.best.yearJars > 0) news.push("Most honey you have ever had to spare in one year.");
   store.stars = after; store.best.yearJars = Math.max(store.best.yearJars, e.jars);
   const nq = nextQueen(after);
   if (!news.length && nq && nq.more <= 6) news.push(plural(nq.more, "more star") + " and " + nq.name + " comes.");
   $("yeNews").classList.toggle("hide", !news.length);
   $("yeNews").textContent = news.join(" ");
+  /* a queen who has just come is shown, not only named */
+  if (came && pic("queen", came, 44)) {
+    const im = document.createElement("img"); im.alt = ""; im.src = pic("queen", came, 44); im.className = "face";
+    im.style.setProperty("--mark", D.QUEENS[came].look.mark);
+    $("yeNews").insertBefore(im, $("yeNews").firstChild); $("yeNews").classList.add("queen");
+  } else $("yeNews").classList.remove("queen");
   let h = "";
   for (let i = 0; i < Math.min(10, e.jars); i++) h += '<span class="jar' + (e.label.pure ? " pure" : "") + '" style="animation-delay:' + (1.05 + i * 0.09) + 's">' + jarSvg(col) + "</span>";
   if (e.jars > 10) h += '<span class="more">+' + (e.jars - 10) + "</span>";
@@ -696,12 +882,15 @@ function openYearEnd(e) {
   $("yeLine").textContent = (e.jars ? plural(e.jars, "jar") + " of " + kind + " to spare. " : "No honey to spare, but every bee you need. ") +
     plural(e.bees, "bee") + " came through, and held together through " + e.huddles + " of " + e.gusts + " winds.";
   if (e.jars && fresh) {
-    store.cellar.push({ y: e.year, sp: named ? e.label.sp : "", name: e.label.name, pure: e.label.pure, n: e.jars });
+    store.cellar.push({ y: e.year, sp: named ? e.label.sp : "", w: named ? undefined : e.label.sp, name: e.label.name, pure: e.label.pure, n: e.jars, st: e.stars, q: s.queen });
     fileNote("jar"); if (e.label.pure) fileNote("pure");
   }
   store.best.years = Math.max(store.best.years, e.year);
   store.best.jars = Math.max(store.best.jars, s.stats.jars);
   save();
+  /* honey to spare has a label, and this is where it is first seen */
+  yearLot = e.jars ? { y: e.year, sp: named ? e.label.sp : "", w: e.label.sp, name: e.label.name, pure: e.label.pure, n: e.jars, st: e.stars, q: s.queen } : null;
+  $("yeLabel").classList.toggle("hide", !yearLot);
   const owned = Object.keys(s.cards), keep = Sim.keepCount(s), box = $("yeKeeps"), go = $("yeGo");
   keepSel = owned.length <= keep ? owned.slice() : [];
   $("yeKeep").classList.toggle("hide", owned.length <= keep);
@@ -770,22 +959,35 @@ function showTab(name) {
   for (const t of ["how", "notes", "cellar", "set"]) $("tab-" + t).classList.toggle("hide", t !== name);
   if (name === "notes") {
     const have = D.NOTES.filter(function (n) { return store.notes[n.id]; }).length;
-    $("notesLead").textContent = have + " of " + D.NOTES.length + " found. Each is filed the first time you see it happen.";
+    $("notesLead").innerHTML = "<b>" + have + "</b> of " + D.NOTES.length + ' found. Each is filed the first time you see it happen.<span class="prog"><i style="width:' + Math.round(100 * have / D.NOTES.length) + '%"></i></span>';
     /* the ones found since last night come first, so night is when they are read */
     const order = D.NOTES.slice().sort(function (a, b) { return (freshNotes.indexOf(b.id) >= 0) - (freshNotes.indexOf(a.id) >= 0); });
     $("notesList").innerHTML = order.map(function (n) {
-      return store.notes[n.id] ? '<div class="fn"><b>' + n.title + (freshNotes.indexOf(n.id) >= 0 ? '<span class="new">new</span>' : "") + "</b>" + n.text + "</div>" : '<div class="fn locked"><b>?</b>Not seen yet.</div>';
+      if (!store.notes[n.id]) return '<div class="fn locked"><span class="em">?</span><span class="tx"><b>Not seen yet</b>Something the hive has still to do.</span></div>';
+      /* a flower's note is illustrated with the flower; the rest with what they are about */
+      const src = n.species ? pic("flower", n.species, 44) : "";
+      const em = src ? '<span class="em pic"><img alt="" src="' + src + '"></span>' : '<span class="em">' + icon(NOTE_ICON[n.on] || "book") + "</span>";
+      return '<div class="fn">' + em + '<span class="tx"><b>' + n.title + (freshNotes.indexOf(n.id) >= 0 ? '<span class="new">new</span>' : "") + "</b>" + n.text + "</span></div>";
     }).join("");
     freshNotes.length = 0;
   } else if (name === "cellar") {
     const total = store.cellar.reduce(function (a, c) { return a + c.n; }, 0);
     $("cellarLead").textContent = total ? plural(total, "jar") + ", from every hive you have kept. Honey a hive has to spare in spring is jarred and kept here." : "Empty for now. Honey a hive has to spare in spring is jarred and kept here.";
-    $("cellarShelf").innerHTML = store.cellar.slice().reverse().map(function (c) {
-      const col = c.sp && D.SPECIES[c.sp] ? D.SPECIES[c.sp].honey : "#f0b93a";
-      return '<div class="lot"><span class="jar' + (c.pure ? " pure" : "") + '">' + jarSvg(col) + "</span><span><b>" + c.n + " × " + (c.pure ? "pure " : "") + c.name.toLowerCase() + "</b>Year " + c.y + "</span></div>";
+    /* a shelf to a harvest, newest on top, and every jar on it stood where it can be counted */
+    $("cellarShelf").innerHTML = store.cellar.slice().reverse().map(function (c, at) {
+      const col = c.sp && D.SPECIES[c.sp] ? D.SPECIES[c.sp].honey : "#f0b93a", show = Math.min(c.n, 7);
+      let jars = "";
+      for (let i = 0; i < show; i++) jars += '<span class="jar' + (c.pure ? " pure" : "") + '" style="--h:' + col + '66; animation-delay:' + (0.12 + at * 0.07 + i * 0.035) + 's">' + jarSvg(col) + "</span>";
+      if (c.n > show) jars += '<span class="more">+' + (c.n - show) + "</span>";
+      const ix = store.cellar.length - 1 - at;
+      return '<div class="lot' + (c.pure ? " pure" : "") + '"><div class="row">' + jars + '</div><div class="plank"></div><div class="tag"><span><b>' + cap((c.pure ? "pure " : "") + c.name.toLowerCase()) + "</b>" + plural(c.n, "jar") + " · year " + c.y + '</span><button class="pill mini" data-lot="' + ix + '" aria-label="See the label for this honey">' + icon("jar") + "Label</button></div></div>";
     }).join("");
   }
 }
+$("cellarShelf").addEventListener("click", function (e) {
+  const b = e.target.closest && e.target.closest("[data-lot]");
+  if (b && store.cellar[+b.dataset.lot]) openLabel(store.cellar[+b.dataset.lot]);
+});
 function syncSets() {
   $("sSound").setAttribute("aria-pressed", String(store.set.sound)); $("sMusic").setAttribute("aria-pressed", String(store.set.music));
   $("sHaptic").setAttribute("aria-pressed", String(store.set.haptic)); $("sCalm").setAttribute("aria-pressed", String(store.set.calm));
@@ -869,7 +1071,9 @@ function startNew() {
     if (!isOpen && !nextLocked) continue;
     const b = document.createElement("button");
     b.className = "qcard" + (isOpen ? "" : " locked"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(k === queenPick));
-    b.innerHTML = '<span class="art">' + icon(isOpen ? "crown" : "star") + "</span><b>" + q.name + '</b><span class="ln">' + (isOpen ? q.line : "Comes at " + q.stars + " stars. You have " + store.stars + ".") + "</span>";
+    const face = pic("queen", k, 48);
+    b.style.setProperty("--mark", q.look ? q.look.mark : "#ffc94a");
+    b.innerHTML = '<span class="art">' + (face ? '<img alt="" src="' + face + '">' : icon(isOpen ? "crown" : "star")) + "</span><b>" + q.name + '</b><span class="ln">' + (isOpen ? q.line : "Comes at " + q.stars + " stars. You have " + store.stars + ".") + "</span>";
     if (isOpen) b.addEventListener("click", function () {
       queenPick = k; snd.boot(); snd.play("card"); buzz(8);
       for (const o of box.children) o.setAttribute("aria-checked", o === b ? "true" : "false");
@@ -916,7 +1120,11 @@ function makeDemo() {
 }
 function runDemo(dt) {
   if (!demo || demo.phase !== "day") makeDemo();
-  for (const f of demo.flowers) if (!f.on && f.st === "open" && f.age > 0.7) Sim.tapFlower(demo, f.id);
+  doorT -= dt; if (doorT <= 0) { doorT = 20; doorLight = hourLight(); }
+  /* bees do not fly in the dark: after nightfall the ones on the door are home */
+  const dark = doorLight.night > 0.5;
+  for (const f of demo.flowers) if (f.st === "open" && f.age > 0.7 && f.on === dark) Sim.tapFlower(demo, f.id);
+  if (dark) demo.clock = Math.min(demo.clock, 20);        /* and the night on the door does not end in a dusk of its own */
   Sim.step(demo, dt);
   for (const e of demo.events) onEvent(demo, e, true);
   demo.events.length = 0;
@@ -927,8 +1135,10 @@ function frame(ts) {
   requestAnimationFrame(frame);
   if (hidden) { last = 0; return; }
   const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0.016;
+  if (last) govern(ts - last);
   last = ts;
   const st = mode === "title" ? demo : s;
+  hover();
   if (mode === "title") runDemo(dt);
   else if (!paused) {
     slowT = Math.max(0, slowT - dt);
@@ -938,7 +1148,7 @@ function frame(ts) {
   }
   const cur = mode === "title" ? demo : s;
   const winter = cur.phase === "winter" || cur.phase === "dead";
-  const nightTo = cur.phase === "night" ? 1 : cur.phase === "dusk" ? Math.min(0.9, cur.pt / 3.5) : 0;
+  const nightTo = mode === "title" ? doorLight.night : cur.phase === "night" ? 1 : cur.phase === "dusk" ? Math.min(0.9, cur.pt / 3.5) : 0;
   nightAmt += (nightTo - nightAmt) * (1 - Math.exp(-dt * (nightTo > nightAmt ? 3 : 1.4)));
   winterAmt += ((winter ? 1 : 0) - winterAmt) * (1 - Math.exp(-dt * 1.3));
   camFor(cur, dt);
@@ -946,7 +1156,7 @@ function frame(ts) {
   const g = Sim.goals(cur);
   gfx.draw(cur, dt, {
     season: winter ? "winter" : cur.phase === "thaw" ? "spring" : C.SEASONS[cur.day],
-    dayU: cur.phase === "day" ? (cur.started ? cur.clock / Sim.dayLen(cur) : 0.2) : cur.phase === "dusk" ? 1 : 0.5,
+    dayU: mode === "title" ? doorLight.dayU : cur.phase === "day" ? (cur.started ? cur.clock / Sim.dayLen(cur) : 0.2) : cur.phase === "dusk" ? 1 : 0.5,
     night: nightAmt, winter: winterAmt, flow: cur.flowT > 0 ? 1 : 0,
     streak: (mode === "play" && (cur.phase === "day" || cur.phase === "dusk") && Sim.streakBonus(cur) > 0) ? { sp: cur.streak.sp, bonus: Sim.streakBonus(cur), cap: Sim.streakCap(cur) } : null,
     goalFrac: mode === "title" ? -1 : winter && cur.w ? 1 - cur.w.left / Math.max(1, cur.w.need) : cur.honey / Math.max(1, g.need)
@@ -987,7 +1197,7 @@ fit(); makeDemo(); syncTitle();
 requestAnimationFrame(frame);
 
 /* a door for tools/hive-open-check.js, and for the curious */
-self.__hive = function () { return { s: s, demo: demo, mode: mode, paused: paused, store: store, gfx: gfx, Sim: Sim }; };
+self.__hive = function () { return { s: s, demo: demo, mode: mode, paused: paused, store: store, gfx: gfx, Sim: Sim, quality: quality }; };
 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && location.hostname !== "localhost") {
   addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () { /* offline play is a bonus */ }); });

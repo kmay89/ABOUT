@@ -196,14 +196,18 @@ const WISHES = {
 /* ---------- queens ----------
    Who leads changes the same rules one honest way, at one honest cost. The
    first is the only one a new keeper has; the rest are met by keeping hives
-   well (`stars` is how many, over every hive ever kept).                   */
+   well (`stars` is how many, over every hive ever kept).
+
+   `look` is how to tell them apart on the comb: a keeper marks a queen with
+   a dot of paint so she can be found among thirty thousand daughters, and
+   each of these has her own colour of it. It changes nothing but the paint. */
 const QUEENS = {
-  meadow:     { name: "Queen Meadow", stars: 0, line: "An even temper. Nothing bent either way.", mods: {} },
-  aster:      { name: "Queen Aster", stars: 3, line: "Her bees fly fast. Her eggs cost more.", mods: { speed: 1.22, egg: 3 } },
-  clementine: { name: "Queen Clementine", stars: 8, line: "Her eggs are cheap. Her winters are hungry.", mods: { egg: -3, need: 1.12 } },
-  juniper:    { name: "Queen Juniper", stars: 15, line: "Her winters are light. Her brood is slow.", mods: { need: 0.85, hatch: 1.45 } },
-  wren:       { name: "Queen Wren", stars: 25, line: "Fierce. Hornets fall fast, and loads are smaller.", mods: { ball: 2, load: 0.9 } },
-  sol:        { name: "Queen Sol", stars: 40, line: "One flower at a time pays double. Anything else pays less.", mods: { streak: 2, load: 0.88 } }
+  meadow:     { name: "Queen Meadow", stars: 0, line: "An even temper. Nothing bent either way.", mods: {}, look: { mark: "#7fd0ff", body: "#f2b030" } },
+  aster:      { name: "Queen Aster", stars: 3, line: "Her bees fly fast. Her eggs cost more.", mods: { speed: 1.22, egg: 3 }, look: { mark: "#c9a4ff", body: "#eeb244" } },
+  clementine: { name: "Queen Clementine", stars: 8, line: "Her eggs are cheap. Her winters are hungry.", mods: { egg: -3, need: 1.12 }, look: { mark: "#ff9a4a", body: "#f79f36" } },
+  juniper:    { name: "Queen Juniper", stars: 15, line: "Her winters are light. Her brood is slow.", mods: { need: 0.85, hatch: 1.45 }, look: { mark: "#7fe0a0", body: "#d6a63a" } },
+  wren:       { name: "Queen Wren", stars: 25, line: "Fierce. Hornets fall fast, and loads are smaller.", mods: { ball: 2, load: 0.9 }, look: { mark: "#ff8fa3", body: "#c58a36" } },
+  sol:        { name: "Queen Sol", stars: 40, line: "One flower at a time pays double. Anything else pays less.", mods: { streak: 2, load: 0.88 }, look: { mark: "#fff6c0", body: "#ffcf40" } }
 };
 
 /* what a keeper is called, by stars earned over every hive */

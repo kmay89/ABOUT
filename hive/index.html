@@ -108,6 +108,7 @@
   <div class="jars" id="yeJars"></div>
   <p class="lead" id="yeLine"></p>
   <p class="note" id="yeNext"></p>
+  <button class="pill hide" id="yeLabel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-jar"/></svg>See the label</button>
   <p class="news hide" id="yeNews"></p>
   <div id="yeKeep" class="hide">
     <p class="lead strong" id="yeKeepLead"></p>
@@ -184,6 +185,13 @@
   </div>
 
   <button class="big primary" id="menuResume">Back to the hive</button>
+</div></section>
+
+<!-- the label for a harvest: last, so it sits over whichever sheet opened it -->
+<section class="ov hide" id="labelView" aria-label="The label for this honey"><div class="sheet center">
+  <button class="close" id="labelClose" aria-label="Close">✕</button>
+  <img id="labelImg" alt="">
+  <button class="big primary" id="labelSave">Save the picture</button>
 </div></section>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
